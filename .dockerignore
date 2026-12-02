@@ -1,14 +1,37 @@
-# Не копируем в образ: секреты, окружение разработчика, мусор.
+# Secrets and environment variables (nie ins Image kopieren)
 .env
+.env.*
+!.env.example
+
+# Development environment
 .venv/
 .git/
 .idea/
+.idea_backup/
 .vscode/
+
+# Python cache
 __pycache__/
 *.py[cod]
+
+# Local databases and backups
+mysql_data/
 db.sqlite3
+*.sql
+*.sql.gz
+backups/
+
+# Static and media files
 staticfiles/
 media/
+
+# Nicht für die Laufzeit nötig
+docs/
+postman/
+deploy/
+
+# Docker configuration
 Dockerfile
-docker-compose.yml
+docker-compose*.yml
+docker-compose*.yaml
 .dockerignore

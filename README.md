@@ -213,6 +213,12 @@ python manage.py runserver
 
 > Если `django-admin.exe` блокируется политикой Windows, используйте `python -m django ...`.
 
+## Развёртывание на AWS (EC2 + RDS)
+
+Production-стек (Nginx + HTTPS Let's Encrypt → Gunicorn → Amazon RDS MySQL): `docker-compose.ec2.yml`,
+скрипты в `deploy/`, подробная инструкция на немецком: [docs/DEPLOYMENT.de.md](docs/DEPLOYMENT.de.md).
+Локальный запуск ниже не меняется; `USE_HTTPS` включается только на сервере.
+
 ## Запуск в Docker
 
 ```bash

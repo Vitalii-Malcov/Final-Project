@@ -2,6 +2,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import environ
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -84,6 +85,14 @@ if env.bool('MYSQL', default=True):
             },
         }
     }
+    # SSL/TLS-Verbindung zu AWS RDS
+    if env.bool('MYSQL_SSL', default=False):
+        DATABASES['default']['OPTIONS'].update({
+            'ssl': {
+                'ca': env('MYSQL_SSL_CA'),
+            },
+            'ssl_mode': 'VERIFY_IDENTITY',
+        })
 else:
     DATABASES = {
         'default': {
@@ -140,3 +149,27 @@ SIMPLE_JWT = {
 
 # Срок отмены брони: не позже чем за N дней до заезда.
 BOOKING_CANCELLATION_DEADLINE_DAYS = env.int('BOOKING_CANCELLATION_DEADLINE_DAYS', default=1)
+
+# --- Produktion: HTTPS hinter Nginx (AWS EC2) --------------------------------
+# USE_HTTPS=True nur auf dem Server setzen. Lokal bleibt der Wert False, damit
+# Entwicklung und Tests ohne HTTPS weiterhin funktionieren.
+USE_HTTPS = env.bool('USE_HTTPS', default=False)
+if USE_HTTPS:
+    # Nginx beendet TLS und meldet das Schema über X-Forwarded-Proto an Gunicorn.
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_SSL_REDIRECT = True
+    # Cookies (Session von Django Admin, CSRF) werden nur über HTTPS gesendet.
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    # HSTS: Standard 1 Tag. Erst nach erfolgreichem Test auf 31536000 (1 Jahr) erhöhen.
+    SECURE_HSTS_SECONDS = env.int('SECURE_HSTS_SECONDS', default=86400)
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    X_FRAME_OPTIONS = 'DENY'
+
+    # Schutz vor Fehlkonfiguration: der Server startet nicht mit unsicheren Werten.
+    if DEBUG:
+        raise ImproperlyConfigured('USE_HTTPS=True darf nicht mit DEBUG=True kombiniert werden.')
+    if len(SECRET_KEY) < 50:
+        raise ImproperlyConfigured('SECRET_KEY ist zu kurz (mindestens 50 Zeichen erforderlich).')
+    if not ALLOWED_HOSTS or '*' in ALLOWED_HOSTS:
+        raise ImproperlyConfigured('ALLOWED_HOSTS muss konkrete Hostnamen enthalten (kein "*").')

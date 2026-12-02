@@ -1,0 +1,55 @@
+# Nginx-Vorlage: ${DOMAIN} setzt das nginx-Image beim Start per envsubst ein
+# (nur für Variablen, die als Umgebungsvariable gesetzt sind; $host usw. bleiben unverändert).
+# Nginx beendet TLS und leitet an Gunicorn (Container "web", Port 8000) weiter.
+
+# Begrenzung der Anfragen pro IP: Schutz vor Passwort-Raten bei Login und Django Admin.
+limit_req_zone $binary_remote_addr zone=login:10m rate=5r/m;
+limit_req_zone $binary_remote_addr zone=general:10m rate=20r/s;
+
+# HTTP: nur ACME-Challenge für Let's Encrypt, alles andere geht auf HTTPS
+server {
+    listen 80;
+    server_name ${DOMAIN};
+    server_tokens off;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${DOMAIN};
+    server_tokens off;
+
+    ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    # Sicherheits-Header (HSTS, nosniff, X-Frame-Options) setzt Django selbst; hier keine Duplikate.
+
+    # Maximale Größe einer Anfrage (eine JSON-API braucht nicht mehr)
+    client_max_body_size 1m;
+
+    limit_req zone=general burst=40 nodelay;
+    limit_req_status 429;
+
+    # Login-Endpunkte: strenges Limit (5 pro Minute, kurzer Burst)
+    location ~ ^/(admin/login/|api/v1/auth/login/) {
+        limit_req zone=login burst=5 nodelay;
+        proxy_pass http://web:8000;
+        include /etc/nginx/proxy_params_app;
+    }
+
+    location / {
+        proxy_pass http://web:8000;
+        include /etc/nginx/proxy_params_app;
+    }
+}

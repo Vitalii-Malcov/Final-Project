@@ -21,3 +21,10 @@ docs/defense.md
 
 # Данные MySQL из docker compose (bind mount), в git не попадают
 mysql_data/
+
+# Deployment (AWS EC2): Zugangsdaten, Backups
+.env.*
+!.env.example
+*.sql
+*.sql.gz
+backups/
