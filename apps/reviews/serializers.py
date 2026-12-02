@@ -7,7 +7,10 @@ from apps.reviews.models import Review
 class ReviewSerializer(serializers.ModelSerializer):
     """Чтение отзыва. Автор — id и имя, без email и телефона (отзывы публичные)."""
 
-    author = OwnerSerializer(read_only=True)
+    # Полей listing и author в таблице нет: берём их из брони, к которой привязан отзыв.
+    # Формат ответа API от этого не изменился.
+    listing = serializers.UUIDField(source='booking.listing_id', read_only=True)
+    author = OwnerSerializer(source='booking.tenant', read_only=True)
 
     class Meta:
         model = Review
@@ -18,8 +21,9 @@ class ReviewSerializer(serializers.ModelSerializer):
 class ReviewCreateSerializer(serializers.ModelSerializer):
     """Создание отзыва: только оценка и текст.
 
-    Объявление берётся из URL, автор — из токена, бронь находит view. Принимать их из тела
-    нельзя: иначе можно было бы написать отзыв «от чужого имени» или на чужое жильё.
+    Клиент присылает только оценку и текст. Бронь находит view по объявлению из URL и
+    пользователю из токена; автор и объявление отзыва берутся из этой брони. Принимать
+    их из тела нельзя: иначе можно было бы написать отзыв «от чужого имени» или на чужое жильё.
     Диапазон rating 1..5 берётся из валидаторов модели.
     """
 

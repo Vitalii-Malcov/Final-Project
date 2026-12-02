@@ -29,8 +29,8 @@ class ListingReviewListCreateView(ListCreateAPIView):
 
     def get_queryset(self):
         return (
-            Review.objects.filter(listing=self.get_listing())
-            .select_related('author')
+            Review.objects.filter(booking__listing=self.get_listing())
+            .select_related('booking__tenant')
             .order_by('-created_at', '-id')  # новые первыми; '-id' — стабильная пагинация
         )
 
@@ -43,22 +43,19 @@ class ListingReviewListCreateView(ListCreateAPIView):
         # Отзыв — только после настоящего проживания: подтверждённая бронь этого арендатора
         # на ЭТО объявление, выезд по которой уже наступил (BookingQuerySet.completed()).
         # Pending, отменённая, отклонённая или ещё будущая бронь не считаются.
-        booking = (
-            Booking.objects.completed()
-            .filter(listing=listing, tenant=request.user)
-            .order_by('-end_date')
-            .first()
-        )
-        if booking is None:
+        stays = Booking.objects.completed().filter(listing=listing, tenant=request.user)
+        if not stays.exists():
             return Response(
                 {'detail': 'You can review a listing only after a completed stay.'},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        # Один отзыв на объявление от одного автора.
-        if Review.objects.filter(listing=listing, author=request.user).exists():
+        # Один отзыв на одно проживание: берём последнее проживание, по которому
+        # отзыва ещё нет. Если все проживания уже с отзывами — конфликт.
+        booking = stays.filter(review__isnull=True).order_by('-end_date').first()
+        if booking is None:
             return Response(
-                {'detail': 'You have already reviewed this listing.'},
+                {'detail': 'You have already reviewed your stays at this listing.'},
                 status=status.HTTP_409_CONFLICT,
             )
 
@@ -66,14 +63,15 @@ class ListingReviewListCreateView(ListCreateAPIView):
             # atomic нужен, чтобы при IntegrityError транзакция откатилась чисто и
             # соединение с БД осталось рабочим.
             with transaction.atomic():
-                review = serializer.save(listing=listing, author=request.user, booking=booking)
+                # Автора и объявление НЕ передаём: они определяются бронью.
+                review = serializer.save(booking=booking)
         except IntegrityError:
-            # Страховка от гонки: два одновременных POST оба прошли exists() выше, но
-            # UniqueConstraint(listing, author) в БД пропустит только один.
+            # Страховка от гонки: два одновременных POST выбрали одну и ту же бронь,
+            # но UNIQUE на booking (OneToOne) в БД пропустит только один.
             return Response(
-                {'detail': 'You have already reviewed this listing.'},
+                {'detail': 'You have already reviewed your stays at this listing.'},
                 status=status.HTTP_409_CONFLICT,
             )
 
-        review = Review.objects.select_related('author').get(pk=review.pk)
+        review = Review.objects.select_related('booking__tenant').get(pk=review.pk)
         return Response(ReviewSerializer(review).data, status=status.HTTP_201_CREATED)

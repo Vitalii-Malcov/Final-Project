@@ -9,10 +9,10 @@ from apps.core.tests import (
     client_for,
     make_booking,
     make_listing,
+    make_review,
     make_user,
 )
 from apps.listings.models import Listing, ListingView, SearchQuery
-from apps.reviews.models import Review
 from apps.users.choices.roles import Role
 
 LISTINGS = f'{API}listings/'
@@ -43,7 +43,7 @@ class WithStatsTests(BaseAPITestCase):
         for _ in range(3):
             ListingView.objects.create(listing=listing)
         for i, rating in enumerate((5, 2)):
-            Review.objects.create(listing=listing, author=make_user(f'a{i}@example.com'), rating=rating, comment='ok')
+            make_review(listing, make_user(f'a{i}@example.com'), rating)
         stats = Listing.objects.with_stats().get(pk=listing.pk)
         # JOIN обоих таблиц дал бы 6 строк и завышенные счётчики; Subquery считает независимо.
         self.assertEqual((stats.views_count, stats.reviews_count, stats.avg_rating), (3, 2, 3.5))
@@ -199,12 +199,12 @@ class ListingUpdateDeleteTests(BaseAPITestCase):
         make_booking(self.listing, self.tenant, -2, 2, BookingStatus.CONFIRMED)
         self.assertEqual(client_for(self.owner).delete(detail(self.listing)).status_code, 409)
 
-    def test_can_delete_when_bookings_are_not_active_confirmed(self):
-        make_booking(self.listing, self.tenant, 5, 8, BookingStatus.PENDING)
+    def test_cannot_delete_with_any_booking_history(self):
+        # Прошедшая и отменённая брони — тоже история: объявление не удаляется.
+        make_booking(self.listing, self.tenant, -10, -7, BookingStatus.CONFIRMED)
         make_booking(self.listing, self.tenant, 10, 12, BookingStatus.CANCELLED)
-        make_booking(self.listing, self.tenant, 20, 22, BookingStatus.REJECTED)
-        make_booking(self.listing, self.tenant, -10, -7, BookingStatus.CONFIRMED)  # уже завершена
-        self.assertEqual(client_for(self.owner).delete(detail(self.listing)).status_code, 204)
+        self.assertEqual(client_for(self.owner).delete(detail(self.listing)).status_code, 409)
+        self.assertEqual(self.listing.bookings.count(), 2)
 
 
 class ToggleStatusTests(BaseAPITestCase):
@@ -334,7 +334,7 @@ class ListingSortByPopularityTests(BaseAPITestCase):
             ListingView.objects.create(listing=self.a)
         ListingView.objects.create(listing=self.b)
         for i, (listing, rating) in enumerate([(self.a, 2), (self.b, 5), (self.b, 4)]):
-            Review.objects.create(listing=listing, author=make_user(f'r{i}@example.com'), rating=rating, comment='ok')
+            make_review(listing, make_user(f'r{i}@example.com'), rating)
 
     def order(self, ordering):
         return titles(APIClient().get(f'{LISTINGS}?ordering={ordering}'))

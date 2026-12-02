@@ -108,7 +108,7 @@ class BookingListCreateView(ListCreateAPIView):
                     .overlapping(start, end).exists():
                 raise BookingConflict('You already have a pending request for overlapping dates.')
 
-            booking = serializer.save(tenant=request.user)  # total_price считается в create()
+            booking = serializer.save(tenant=request.user)  # price_per_night фиксируется в create()
 
         return Response(BookingSerializer(booking_queryset().get(pk=booking.pk)).data,
                         status=status.HTTP_201_CREATED)

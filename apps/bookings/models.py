@@ -35,13 +35,21 @@ class BookingQuerySet(models.QuerySet):
 class Booking(UUIDv7Model, TimeStampedModel):
     """Бронь жилья на период [start_date, end_date): end_date — день выезда."""
 
-    listing = models.ForeignKey('listings.Listing', on_delete=models.CASCADE, related_name='bookings')
-    tenant = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='bookings')
+    # PROTECT, а не CASCADE: бронь — это история сделки. Удаление объявления или
+    # пользователя не должно стирать прошлые и будущие брони: арендатор потеряет
+    # историю своих поездок, а арендодатель — кто и когда у него жил.
+    # Пока у объявления/пользователя есть брони, удалить его нельзя (ProtectedError);
+    # вместо удаления объявление скрывают (is_active=False), пользователя деактивируют.
+    listing = models.ForeignKey('listings.Listing', on_delete=models.PROTECT, related_name='bookings')
+    tenant = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='bookings')
     start_date = models.DateField()
     end_date = models.DateField()
-    # Цена ФИКСИРУЕТСЯ в момент брони (price x ночей). Если арендодатель потом
-    # поднимет цену объявления, договорённая сумма у арендатора не изменится.
-    total_price = models.DecimalField(max_digits=12, decimal_places=2)
+    # Храним только цену за ночь, ЗАФИКСИРОВАННУЮ в момент брони (копия listing.price):
+    # если арендодатель потом поднимет цену, договорённая цена брони не изменится.
+    # Общую сумму НЕ храним: это price_per_night x nights, а nights вычисляется из дат.
+    # Хранить вычисляемое значение — избыточность: при правке дат или цены оно могло бы
+    # разойтись с исходными данными. Поэтому total_price — свойство (см. ниже).
+    price_per_night = models.DecimalField(max_digits=10, decimal_places=2)
     status = models.CharField(max_length=16, choices=BookingStatus.choices, default=BookingStatus.PENDING)
 
     objects = BookingQuerySet.as_manager()
@@ -56,6 +64,10 @@ class Booking(UUIDv7Model, TimeStampedModel):
                 condition=Q(end_date__gt=F('start_date')),
                 name='booking_end_after_start',
             ),
+            # То же правило, что у Listing.price: цена за ночь не меньше 1.
+            models.CheckConstraint(condition=Q(price_per_night__gte=1), name='booking_price_per_night_gte_1'),
+            # Статус — только из BookingStatus: choices в Python прямой INSERT не остановят.
+            models.CheckConstraint(condition=Q(status__in=BookingStatus.values), name='booking_status_valid'),
         ]
         indexes = [
             models.Index(fields=['listing', 'status']),  # поиск пересечений по объявлению
@@ -68,6 +80,11 @@ class Booking(UUIDv7Model, TimeStampedModel):
     @property
     def nights(self):
         return (self.end_date - self.start_date).days
+
+    @property
+    def total_price(self):
+        """Сумма брони: вычисляется из цены за ночь и дат, в БД не хранится."""
+        return self.price_per_night * self.nights
 
     @property
     def cancellation_deadline(self):

@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 
 from apps.core.models import UUIDv7Model
 
@@ -22,6 +23,10 @@ class SearchQuery(UUIDv7Model):
     class Meta:
         db_table = 'search_history'
         ordering = ['-created_at']
+        constraints = [
+            # Пустое слово в истории поиска бессмысленно и испортило бы «популярные запросы».
+            models.CheckConstraint(condition=~Q(keyword=''), name='search_keyword_not_empty'),
+        ]
 
     def __str__(self):
         return self.keyword

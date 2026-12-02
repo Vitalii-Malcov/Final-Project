@@ -12,6 +12,7 @@ from apps.bookings.choices.statuses import BookingStatus
 from apps.bookings.models import Booking
 from apps.core.views import server_error
 from apps.listings.models import Listing
+from apps.reviews.models import Review
 from apps.users.choices.roles import Role
 from apps.users.models import User
 
@@ -55,8 +56,14 @@ def make_booking(listing, tenant, start, end, status=BookingStatus.PENDING):
     start_date, end_date = today + timedelta(days=start), today + timedelta(days=end)
     return Booking.objects.create(
         listing=listing, tenant=tenant, start_date=start_date, end_date=end_date,
-        total_price=listing.price * (end_date - start_date).days, status=status,
+        price_per_night=listing.price, status=status,
     )
+
+
+def make_review(listing, author, rating, comment='ok'):
+    """Отзыв привязан к брони, поэтому сначала создаём завершённое проживание."""
+    stay = make_booking(listing, author, -10, -7, BookingStatus.CONFIRMED)
+    return Review.objects.create(booking=stay, rating=rating, comment=comment)
 
 
 def bearer(user):

@@ -4,8 +4,9 @@ from django.apps import apps
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinLengthValidator, MinValueValidator
 from django.db import models
-from django.db.models import Avg, Count, FloatField, IntegerField, OuterRef, Subquery
-from django.db.models.functions import Coalesce
+from django.db.models import Avg, Count, FloatField, IntegerField, OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce, Length
+from django.db.models.lookups import GreaterThanOrEqual
 
 from apps.core.models import TimeStampedModel, UUIDv7Model
 from apps.listings.choices.housing_types import HousingType
@@ -46,17 +47,18 @@ class ListingQuerySet(models.QuerySet):
             .annotate(c=Count('pk'))
             .values('c')
         )
+        # У отзыва нет своего поля listing: объявление берётся из брони (booking__listing).
         reviews = (
-            Review.objects.filter(listing=OuterRef('pk'))
+            Review.objects.filter(booking__listing=OuterRef('pk'))
             .order_by()
-            .values('listing')
+            .values('booking__listing')
             .annotate(c=Count('pk'))
             .values('c')
         )
         rating = (
-            Review.objects.filter(listing=OuterRef('pk'))
+            Review.objects.filter(booking__listing=OuterRef('pk'))
             .order_by()
-            .values('listing')
+            .values('booking__listing')
             .annotate(a=Avg('rating'))
             .values('a')
         )
@@ -74,7 +76,9 @@ class Listing(UUIDv7Model, TimeStampedModel):
 
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,   # нет арендодателя -> нет его объявлений
+        # Нет арендодателя -> нет его объявлений. Но если по объявлению есть брони,
+        # CASCADE упрётся в PROTECT у Booking.listing, и удаление пользователя отменится.
+        on_delete=models.CASCADE,
         related_name='listings',
     )
     title = models.CharField(max_length=200, validators=[MinLengthValidator(5)])
@@ -105,6 +109,25 @@ class Listing(UUIDv7Model, TimeStampedModel):
             models.Index(fields=['is_active', 'price']),
             models.Index(fields=['is_active', 'rooms']),
             models.Index(fields=['housing_type']),
+        ]
+        # Валидаторы полей (MinValueValidator и т.п.) работают только в Python: в сериализаторе,
+        # админке, full_clean(). Прямой INSERT в MySQL или Listing.objects.create() их обходит.
+        # Поэтому те же правила дублируем в самой БД как CHECK-ограничения (MySQL 8.0.16+
+        # их соблюдает): некорректную строку не сохранит никто — ни API, ни скрипт, ни SQL-консоль.
+        constraints = [
+            models.CheckConstraint(condition=Q(price__gte=1), name='listing_price_gte_1'),
+            models.CheckConstraint(condition=Q(rooms__gte=1, rooms__lte=50), name='listing_rooms_1_50'),
+            # Длина строки: CHAR_LENGTH(title) >= 5 (Length считает символы, а не байты).
+            models.CheckConstraint(condition=GreaterThanOrEqual(Length('title'), 5), name='listing_title_min_5'),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('description'), 20), name='listing_description_min_20',
+            ),
+            models.CheckConstraint(condition=~Q(city=''), name='listing_city_not_empty'),
+            models.CheckConstraint(condition=~Q(address=''), name='listing_address_not_empty'),
+            # choices тоже проверяются только в Python: без CHECK в колонку можно записать 'castle'.
+            models.CheckConstraint(
+                condition=Q(housing_type__in=HousingType.values), name='listing_housing_type_valid',
+            ),
         ]
 
     def __str__(self):

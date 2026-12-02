@@ -92,7 +92,7 @@ class BookingModelTests(BookingTestBase):
         from django.db import IntegrityError, transaction
         with self.assertRaises(IntegrityError), transaction.atomic():
             Booking.objects.create(listing=self.listing, tenant=self.tenant, start_date=timezone.localdate(),
-                                   end_date=timezone.localdate(), total_price=1)
+                                   end_date=timezone.localdate(), price_per_night=1)
 
 
 class BookingCreateTests(BookingTestBase):
@@ -100,7 +100,9 @@ class BookingCreateTests(BookingTestBase):
         response = self.create(10, 13)
         self.assertEqual(response.status_code, 201)
         body = response.json()
-        self.assertEqual((body['nights'], body['total_price'], body['status']), (3, '300.00', 'pending'))
+        # В БД хранится цена за ночь, а total_price вычисляется: 100.00 x 3 ночи.
+        self.assertEqual((body['nights'], body['price_per_night'], body['total_price'], body['status']),
+                         (3, '100.00', '300.00', 'pending'))
         self.assertEqual(body['cancellation_deadline'], day(9))
         self.assertEqual(body['tenant']['id'], str(self.tenant.pk))
         self.assertNotIn('email', body['tenant'])

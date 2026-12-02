@@ -1,4 +1,3 @@
-from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
@@ -7,16 +6,20 @@ from apps.core.models import TimeStampedModel, UUIDv7Model
 
 
 class Review(UUIDv7Model, TimeStampedModel):
-    """Отзыв и оценка арендатора об объявлении."""
+    """Отзыв и оценка арендатора о проживании.
 
-    listing = models.ForeignKey('listings.Listing', on_delete=models.CASCADE, related_name='reviews')
-    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='reviews')
-    # Бронь, на основании которой оставлен отзыв (доказательство, что человек
-    # реально жил). OneToOne: одна бронь = максимум один отзыв.
-    booking = models.OneToOneField(
-        'bookings.Booking', on_delete=models.SET_NULL,
-        null=True, blank=True, related_name='review',
-    )
+    Отзыв привязан к БРОНИ, а не к паре «объявление + автор». В брони уже есть и
+    объявление (booking.listing), и тот, кто жил (booking.tenant). Отдельные поля
+    listing и author дублировали бы эти данные, и БД позволила бы им разойтись:
+    отзыв «от имени» человека, который в этой брони не жил, или на другое жильё.
+    Теперь автор отзыва — всегда арендатор брони, по-другому записать нельзя.
+    """
+
+    # OneToOne: одна бронь (одно проживание) = максимум один отзыв, это держит
+    # UNIQUE-индекс в БД. PROTECT: пока у брони есть отзыв, бронь не удалить;
+    # а брони, в свою очередь, защищены от удаления объявления и пользователя,
+    # так что отзывы не пропадут каскадом ни при каком удалении.
+    booking = models.OneToOneField('bookings.Booking', on_delete=models.PROTECT, related_name='review')
     rating = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(5)])
     comment = models.TextField()
 
@@ -24,10 +27,19 @@ class Review(UUIDv7Model, TimeStampedModel):
         db_table = 'reviews'
         ordering = ['-created_at']
         constraints = [
-            # Один человек - один отзыв на объявление (правило держит сама БД, а не только код).
-            models.UniqueConstraint(fields=['listing', 'author'], name='unique_review_per_listing_author'),
             models.CheckConstraint(condition=Q(rating__gte=1, rating__lte=5), name='review_rating_1_5'),
+            # Текст отзыва обязателен (в модели нет blank=True) — держим это правило и в БД.
+            models.CheckConstraint(condition=~Q(comment=''), name='review_comment_not_empty'),
         ]
 
     def __str__(self):
-        return f'{self.listing_id}: {self.rating}/5 by {self.author_id}'
+        return f'{self.booking_id}: {self.rating}/5'
+
+    # Автор и объявление не хранятся, а берутся из брони — единственный источник правды.
+    @property
+    def author(self):
+        return self.booking.tenant
+
+    @property
+    def listing(self):
+        return self.booking.listing

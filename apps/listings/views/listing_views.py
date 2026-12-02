@@ -3,7 +3,6 @@ from functools import cached_property
 from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from rest_framework import status
 from rest_framework.generics import (
     GenericAPIView,
@@ -14,8 +13,6 @@ from rest_framework.generics import (
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from apps.bookings.choices.statuses import BookingStatus
-from apps.bookings.models import Booking
 from apps.core.permissions import IsLandlord, IsLandlordOrReadOnly, IsOwnerOrReadOnly
 from apps.listings.models import Listing, ListingView, SearchQuery
 from apps.listings.serializers import (
@@ -157,17 +154,14 @@ class ListingDetailView(ListingObjectMixin, RetrieveUpdateDestroyAPIView):
 
     def destroy(self, request, *args, **kwargs):
         listing = self.get_object()
-        # Нельзя удалить объявление, пока по нему есть подтверждённая бронь, которая
-        # ещё не закончилась (идущая сейчас или будущая): у арендатора есть
-        # подтверждённые планы. Конфликт состояния -> 409.
-        has_active_booking = Booking.objects.filter(
-            listing=listing,
-            status=BookingStatus.CONFIRMED,
-            end_date__gt=timezone.localdate(),
-        ).exists()
-        if has_active_booking:
+        # Удалить можно только объявление без броней. Любая бронь (прошлая, текущая,
+        # будущая, даже отменённая) — часть истории арендатора и арендодателя, её
+        # нельзя стирать вместе с объявлением. Такое объявление снимают с публикации
+        # через toggle-status (is_active=False): брони и история сохраняются.
+        # Конфликт состояния -> 409. Ту же защиту в БД держит on_delete=PROTECT.
+        if listing.bookings.exists():
             return Response(
-                {'detail': 'Cannot delete a listing with confirmed upcoming bookings.'},
+                {'detail': 'Cannot delete a listing with bookings. Deactivate it via toggle-status instead.'},
                 status=status.HTTP_409_CONFLICT,
             )
         listing.delete()

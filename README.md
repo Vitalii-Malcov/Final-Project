@@ -39,7 +39,7 @@ Views написаны на `APIView` и generic-классах DRF (не ViewSe
 | `listings` | объявления | FK `owner`; индекс по `city`; составные `(is_active, price)`, `(is_active, rooms)`; индекс `housing_type`; цена `DECIMAL(10,2)` |
 | `listing_views` | один просмотр = одна строка | FK `listing`, FK `user` (NULL у анонимов, SET_NULL) |
 | `search_history` | одно ключевое слово = одна строка | индекс по `keyword`, FK `user` (NULL) |
-| `bookings` | брони | FK `listing`, `tenant`; `total_price` фиксируется при создании; `CHECK (end_date > start_date)` |
+| `bookings` | брони | FK `listing`, `tenant`; `price_per_night` фиксируется при создании; `CHECK (end_date > start_date)` |
 | `reviews` | отзывы | FK `listing`, `author`; `UNIQUE (listing, author)`; `CHECK (rating BETWEEN 1 AND 5)`; OneToOne `booking` |
 
 Статистика объявления (`views_count`, `reviews_count`, `avg_rating`) не хранится, а считается
@@ -134,7 +134,7 @@ JWT: access 30 минут, refresh 7 дней, с ротацией; старый
   другой могут совпадать.
 - Новую бронь нельзя создать на даты, занятые подтверждённой (409), и на даты, пересекающиеся с
   собственной заявкой арендатора (409).
-- `total_price` = цена за ночь × число ночей, фиксируется при создании.
+- `price_per_night` фиксируется при создании; `total_price` = `price_per_night` × ночи, вычисляется и в БД не хранится.
 - При подтверждении (`confirm`) в транзакции берётся блокировка строки объявления
   (`select_for_update`): два одновременных подтверждения пересекающихся заявок не могут оба
   пройти. Конфликт с подтверждённой бронью → 409, остальные пересекающиеся pending

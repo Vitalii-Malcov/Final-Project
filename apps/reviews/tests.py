@@ -8,6 +8,7 @@ from apps.core.tests import (
     client_for,
     make_booking,
     make_listing,
+    make_review,
     make_user,
 )
 from apps.listings.models import Listing
@@ -101,11 +102,12 @@ class ReviewCreateTests(ReviewTestBase):
         self.assertEqual(self.post(self.guest, listing=other).status_code, 201)
 
     def test_database_enforces_uniqueness_and_rating_range(self):
-        Review.objects.create(listing=self.listing, author=self.guest, rating=4, comment='ok')
+        Review.objects.create(booking=self.stay, rating=4, comment='ok')
         with self.assertRaises(IntegrityError), transaction.atomic():
-            Review.objects.create(listing=self.listing, author=self.guest, rating=3, comment='dup')
+            Review.objects.create(booking=self.stay, rating=3, comment='dup')   # вторая на ту же бронь
+        other_stay = make_booking(self.listing, self.guest2, -20, -17, BookingStatus.CONFIRMED)
         with self.assertRaises(IntegrityError), transaction.atomic():
-            Review.objects.create(listing=self.listing, author=self.guest2, rating=9, comment='bad rating')
+            Review.objects.create(booking=other_stay, rating=9, comment='bad rating')
 
     def test_validation(self):
         bad = {
@@ -144,8 +146,8 @@ class ReviewListTests(ReviewTestBase):
         self.assertEqual((response.status_code, response.json()['count']), (200, 0))
 
     def test_list_shows_reviews_newest_first_with_author_name(self):
-        Review.objects.create(listing=self.listing, author=self.guest, rating=5, comment='first')
-        Review.objects.create(listing=self.listing, author=self.guest2, rating=2, comment='second')
+        make_review(self.listing, self.guest, 5, 'first')
+        make_review(self.listing, self.guest2, 2, 'second')
         results = APIClient().get(reviews_url(self.listing)).json()['results']
         self.assertEqual([x['comment'] for x in results], ['second', 'first'])
         self.assertEqual(results[0]['author']['first_name'], 'Test')
@@ -153,13 +155,13 @@ class ReviewListTests(ReviewTestBase):
 
     def test_only_reviews_of_this_listing(self):
         other = make_listing(self.landlord, title='Another one')
-        Review.objects.create(listing=other, author=self.guest, rating=1, comment='elsewhere')
+        make_review(other, self.guest, 1, 'elsewhere')
         self.assertEqual(APIClient().get(reviews_url(self.listing)).json()['count'], 0)
         self.assertEqual(APIClient().get(reviews_url(other)).json()['count'], 1)
 
     def test_pagination(self):
         for i in range(3):
-            Review.objects.create(listing=self.listing, author=make_user(f'u{i}@example.com'), rating=3, comment=f'c{i}')
+            make_review(self.listing, make_user(f'u{i}@example.com'), 3, f'c{i}')
         data = APIClient().get(reviews_url(self.listing) + '?page_size=2').json()
         self.assertEqual((data['count'], len(data['results']), bool(data['next'])), (3, 2, True))
 

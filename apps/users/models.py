@@ -1,5 +1,6 @@
 from django.contrib.auth.models import AbstractBaseUser, Group, PermissionsMixin
 from django.db import models
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.core.models import UUIDv7Model
@@ -39,6 +40,10 @@ class User(UUIDv7Model, AbstractBaseUser, PermissionsMixin):
 
     class Meta:
         db_table = 'users'
+        constraints = [
+            # Email — логин; пустая строка прошла бы UNIQUE один раз и создала «безымянный» аккаунт.
+            models.CheckConstraint(condition=~Q(email=''), name='user_email_not_empty'),
+        ]
 
     def __str__(self):
         return self.email

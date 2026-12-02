@@ -30,12 +30,14 @@ class BookingSerializer(serializers.ModelSerializer):
     nights = serializers.IntegerField(read_only=True)
     cancellation_deadline = serializers.DateField(read_only=True)
     is_completed = serializers.BooleanField(read_only=True)
+    # Свойство модели (price_per_night x nights), а не колонка таблицы.
+    total_price = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
 
     class Meta:
         model = Booking
         fields = (
             'id', 'listing', 'tenant', 'start_date', 'end_date', 'nights',
-            'total_price', 'status', 'cancellation_deadline', 'is_completed',
+            'price_per_night', 'total_price', 'status', 'cancellation_deadline', 'is_completed',
             'created_at', 'updated_at',
         )
         read_only_fields = fields
@@ -84,11 +86,10 @@ class BookingCreateSerializer(serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
-        listing = validated_data['listing']
-        nights = (validated_data['end_date'] - validated_data['start_date']).days
-        # Цена ФИКСИРУЕТСЯ сейчас: price x ночей. Если арендодатель потом поднимет
-        # цену объявления, договорённая сумма брони не изменится.
-        validated_data['total_price'] = listing.price * nights
+        # Цена за ночь ФИКСИРУЕТСЯ сейчас (копия listing.price). Если арендодатель потом
+        # поднимет цену объявления, договорённая цена брони не изменится.
+        # total_price отдельно не сохраняем — его вычисляет свойство модели.
+        validated_data['price_per_night'] = validated_data['listing'].price
         return super().create(validated_data)
 
 
