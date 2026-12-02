@@ -37,14 +37,29 @@ Views написаны на `APIView` и generic-классах DRF (не ViewSe
 |---|---|---|
 | `users` | пользователи | `email` уникален, роли — группы Django (`groups`), пароль хранится хешем |
 | `listings` | объявления | FK `owner`; индекс по `city`; составные `(is_active, price)`, `(is_active, rooms)`; индекс `housing_type`; цена `DECIMAL(10,2)` |
-| `listing_views` | один просмотр = одна строка | FK `listing`, FK `user` (NULL у анонимов, SET_NULL) |
+| `listing_views` | просмотр авторизованным пользователем = одна строка (не чаще раза в сутки на пару пользователь + объявление) | FK `listing`, FK `user` (SET_NULL) |
 | `search_history` | одно ключевое слово = одна строка | индекс по `keyword`, FK `user` (NULL) |
-| `bookings` | брони | FK `listing`, `tenant`; `price_per_night` фиксируется при создании; `CHECK (end_date > start_date)` |
-| `reviews` | отзывы | FK `listing`, `author`; `UNIQUE (listing, author)`; `CHECK (rating BETWEEN 1 AND 5)`; OneToOne `booking` |
+| `bookings` | брони | FK `listing` и `tenant` с `PROTECT`; `price_per_night` фиксируется при создании; `total_price` вычисляется (цена × ночи) и не хранится; `CHECK (end_date > start_date)` |
+| `reviews` | отзывы | OneToOne `booking` (`PROTECT`): один отзыв на проживание; автор и объявление берутся из брони, отдельных полей нет; `CHECK (rating BETWEEN 1 AND 5)` |
+
+CHECK-ограничения (дублируют валидаторы Python на уровне БД, чтобы прямой INSERT тоже не прошёл):
+`listing_price_gte_1`, `listing_rooms_1_50`, `listing_title_min_5`, `listing_description_min_20`,
+`listing_description_max_5000`, `listing_city_not_empty`, `listing_address_not_empty`,
+`listing_housing_type_valid`, `booking_end_after_start`, `booking_price_per_night_gte_1`,
+`booking_status_valid`, `review_rating_1_5`, `review_comment_not_empty`, `review_comment_max_2000`,
+`search_keyword_not_empty`, `user_email_not_empty`.
+
+Удаление защищено `PROTECT`: объявление и пользователя с бронями удалить нельзя, бронь с отзывом тоже.
+Объявление скрывают через `toggle-status`, пользователя деактивируют (см. «Пользователи»).
 
 Статистика объявления (`views_count`, `reviews_count`, `avg_rating`) не хранится, а считается
 подзапросами (`Listing.objects.with_stats()`). Подзапросы, а не JOIN, чтобы счётчики просмотров
 и отзывов не умножались друг на друга. Без отзывов `avg_rating = null`.
+
+Популярность считает **уникальных пользователей**, а не строки: `views_count` и популярные поисковые
+запросы — это `COUNT(DISTINCT user)`, иначе один человек обновлением страницы поднимал бы объявление
+в топ. Просмотр записывается только для авторизованного пользователя не чаще раза в сутки, просмотр
+владельцем своего объявления и анонимные просмотры не записываются.
 
 ## Роли и права
 
@@ -107,18 +122,18 @@ JWT: access 30 минут, refresh 7 дней, с ротацией; старый
 | GET | `listings/` | все | активные объявления; фильтры ниже |
 | POST | `listings/` | `add_listing` | создание, владелец берётся из токена |
 | GET | `listings/<id>/` | все | карточка (неактивные видит только владелец); просмотр записывается |
-| PUT/PATCH/DELETE | `listings/<id>/` | владелец + `change_` / `delete_listing` | удаление при будущих confirmed-бронях → 409 |
+| PUT/PATCH/DELETE | `listings/<id>/` | владелец + `change_` / `delete_listing` | удалить можно только объявление без броней, иначе 409 с советом скрыть его через `toggle-status` |
 | PATCH | `listings/<id>/toggle-status/` | владелец + `change_listing` | переключить или `{"is_active": false}` |
 | GET | `listings/my/` | `add_listing` | свои объявления, включая неактивные |
 | GET | `listings/popular/` | все | по числу просмотров |
 | GET | `listings/searches/popular/` | все | популярные запросы, `?limit=` (1–100) |
 | GET | `listings/searches/my/` | авторизованный | своя история поиска |
-| GET / POST | `listings/<id>/reviews/` | GET все, POST `add_review` | отзыв только после завершённого проживания, один на объявление |
+| GET / POST | `listings/<id>/reviews/` | GET все, POST `add_review` | отзыв только после завершённого проживания; повторный отзыв → 409 `You have already reviewed your stays at this listing.` |
 | GET / POST | `bookings/` | `add_booking` | свои брони (`?state=active\|completed\|cancelled\|rejected`) / создать |
 | GET | `bookings/<id>/` | арендатор или владелец жилья | |
 | PATCH | `bookings/<id>/cancel/` | `add_booking`, своя бронь | pending/confirmed, не позже `start − N дней` |
 | GET | `bookings/requests/` | `change_booking` | заявки на свои объявления, `?status=` |
-| PATCH | `bookings/<id>/confirm/` | `change_booking`, владелец жилья | только pending |
+| PATCH | `bookings/<id>/confirm/` | `change_booking`, владелец жилья | только pending и не просроченная |
 | PATCH | `bookings/<id>/reject/` | `change_booking`, владелец жилья | только pending |
 
 Фильтры `GET listings/`: `search` (все слова в заголовке или описании), `price_min`, `price_max`,
@@ -129,7 +144,7 @@ JWT: access 30 минут, refresh 7 дней, с ротацией; старый
 
 ## Правила бронирования
 
-- Даты не в прошлом, выезд позже заезда, не более 365 ночей, нельзя бронировать своё жильё.
+- Даты не в прошлом, выезд позже заезда, не более 365 ночей, нельзя бронировать своё и скрытое объявление.
 - Периоды пересекаются, если `start1 < end2` и `end1 > start2`. День выезда одной брони и заезда
   другой могут совпадать.
 - Новую бронь нельзя создать на даты, занятые подтверждённой (409), и на даты, пересекающиеся с
@@ -141,6 +156,31 @@ JWT: access 30 минут, refresh 7 дней, с ротацией; старый
   автоматически переводятся в rejected.
 - Срок отмены: не позже `start_date − BOOKING_CANCELLATION_DEADLINE_DAYS` дней (из `.env`, по умолчанию 1).
 - Коды ответов: некорректные данные → 400; данные верны, но состояние не позволяет действие → 409.
+
+Переходы статусов (`ALLOWED_TRANSITIONS` в `bookings/models.py`):
+
+| Из статуса | Можно перейти в |
+|---|---|
+| `pending` | `confirmed`, `rejected`, `cancelled` |
+| `confirmed` | `cancelled` |
+| `rejected` | — |
+| `cancelled` | — |
+
+**Просроченная заявка**: `pending`, у которой день заезда уже наступил. Подтвердить её нельзя
+(409 `Booking request has expired.`), в `?state=active` она не попадает. Статус в БД не меняется
+(фоновых задач нет): правило применяется при чтении и при действиях.
+
+Где живут правила: `bookings/models.py` (`clean()`, переходы, `is_expired`) → `bookings/services.py`
+(действия в транзакции с блокировками: создать, подтвердить, отклонить, отменить) →
+`bookings/views.py` (разбор запроса и права). Сериализатор и views правил не дублируют.
+Админка броней и отзывов **только для чтения**: статус меняется через API и сервис, чтобы админка не обходила правила.
+
+## Пользователи
+
+Пользователей деактивируют, а не удаляют: в админке удаление отключено, есть действия
+«Деактивировать» и «Активировать» (`users/services.py`). Деактивация ставит `is_active=False` и заносит
+все refresh-токены пользователя в blacklist, поэтому доступ пропадает сразу; вход невозможен.
+Объявления, брони и отзывы остаются.
 
 ## Запуск локально (Windows, без Docker)
 
