@@ -390,12 +390,12 @@ class ListingViewsHistoryTests(BaseAPITestCase):
         self.assertEqual(body['views_count'], 0)
         self.assertEqual(ListingView.objects.count(), 0)
 
-    def test_repeated_views_per_day_are_recorded_once(self):
-        # Обновление страницы не накручивает просмотры: один пользователь — одна запись в сутки.
+    def test_every_view_is_recorded_but_counted_once_per_user(self):
+        # В истории хранится каждый просмотр, а популярность считает разных людей.
         client = client_for(self.tenant)
         for _ in range(3):
             body = client.get(detail(self.listing)).json()
-        self.assertEqual((body['views_count'], ListingView.objects.count()), (1, 1))
+        self.assertEqual((body['views_count'], ListingView.objects.count()), (1, 3))
 
     def test_list_does_not_record_views(self):
         APIClient().get(LISTINGS)

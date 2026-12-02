@@ -3,7 +3,6 @@ from functools import cached_property
 from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from rest_framework import status
 from rest_framework.generics import (
     GenericAPIView,
@@ -135,17 +134,13 @@ class ListingDetailView(ListingObjectMixin, RetrieveUpdateDestroyAPIView):
 
     def retrieve(self, request, *args, **kwargs):
         listing = self.get_object()
-        # Просмотр считаем только у авторизованных и не у владельца: арендодатель иначе
-        # накручивал бы себе популярность обновлением страницы. Один пользователь пишет
-        # просмотр одного объявления не чаще раза в сутки.
+        # Пишем КАЖДЫЙ просмотр авторизованного пользователя, кроме просмотров владельца
+        # своего объявления. Анонимные просмотры не записываем.
         user = request.user
         if user.is_authenticated and listing.owner_id != user.id:
-            # Начало сегодняшних суток по локальному времени. Диапазон, а не __date:
-            # MySQL без таблиц часовых поясов не умеет приводить дату к нашей зоне.
-            day_start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
-            if not ListingView.objects.filter(listing=listing, user=user, viewed_at__gte=day_start).exists():
-                ListingView.objects.create(listing=listing, user=user)
-                listing = stats_queryset().get(pk=listing.pk)  # счётчик в ответе должен учесть просмотр
+            ListingView.objects.create(listing=listing, user=user)
+            # Счётчик в ответе считает разных людей: перечитываем, чтобы он учёл этот просмотр.
+            listing = stats_queryset().get(pk=listing.pk)
         return Response(ListingSerializer(listing).data)
 
     def update(self, request, *args, **kwargs):

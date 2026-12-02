@@ -49,8 +49,8 @@ class ListingQuerySet(models.QuerySet):
             ListingView.objects.filter(listing=OuterRef('pk'))
             .order_by()                 # сбрасываем ordering модели, иначе он попадёт в GROUP BY
             .values('listing')          # группировка по объявлению
-            # Считаем РАЗНЫХ пользователей, а не строки: иначе один человек обновлением
-            # страницы поднимает объявление в топ.
+            # Каждый просмотр хранится как история; популярность считает разных людей,
+            # поэтому повторные просмотры одного человека её не накручивают.
             .annotate(c=Count('user', distinct=True))
             .values('c')
         )
