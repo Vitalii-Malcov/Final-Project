@@ -1,0 +1,38 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "EC2NurFrankfurt",
+      "Effect": "Allow",
+      "Action": "ec2:*",
+      "Resource": "*",
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "eu-central-1" } }
+    },
+    {
+      "Sid": "RDSLesenSnapshotSicherheitsgruppe",
+      "Effect": "Allow",
+      "Action": [
+        "rds:Describe*",
+        "rds:ListTagsForResource",
+        "rds:CreateDBSnapshot",
+        "rds:AddTagsToResource",
+        "rds:ModifyDBInstance"
+      ],
+      "Resource": "*",
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "eu-central-1" } }
+    },
+    {
+      "Sid": "KontoPlanUndKostenLesen",
+      "Effect": "Allow",
+      "Action": [
+        "freetier:Get*",
+        "billing:Get*",
+        "ce:Get*",
+        "account:GetAccountInformation",
+        "budgets:ViewBudget",
+        "sts:GetCallerIdentity"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
