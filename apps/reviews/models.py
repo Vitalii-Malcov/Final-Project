@@ -1,6 +1,8 @@
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MaxLengthValidator, MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import Length
+from django.db.models.lookups import LessThanOrEqual
 
 from apps.core.models import TimeStampedModel, UUIDv7Model
 
@@ -21,7 +23,7 @@ class Review(UUIDv7Model, TimeStampedModel):
     # так что отзывы не пропадут каскадом ни при каком удалении.
     booking = models.OneToOneField('bookings.Booking', on_delete=models.PROTECT, related_name='review')
     rating = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(5)])
-    comment = models.TextField()
+    comment = models.TextField(validators=[MaxLengthValidator(2000)])
 
     class Meta:
         db_table = 'reviews'
@@ -30,6 +32,10 @@ class Review(UUIDv7Model, TimeStampedModel):
             models.CheckConstraint(condition=Q(rating__gte=1, rating__lte=5), name='review_rating_1_5'),
             # Текст отзыва обязателен (в модели нет blank=True) — держим это правило и в БД.
             models.CheckConstraint(condition=~Q(comment=''), name='review_comment_not_empty'),
+            # Предел длины текста отзыва (тот же, что в сериализаторе).
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length('comment'), 2000), name='review_comment_max_2000',
+            ),
         ]
 
     def __str__(self):

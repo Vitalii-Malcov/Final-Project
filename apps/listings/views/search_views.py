@@ -21,13 +21,16 @@ class PopularSearchesView(APIView):
         params = PopularLimitSerializer(data=request.query_params)
         params.is_valid(raise_exception=True)
 
-        # SELECT keyword, COUNT(id) FROM search_history GROUP BY keyword ORDER BY count DESC.
+        # SELECT keyword, COUNT(DISTINCT user_id) FROM search_history GROUP BY keyword ORDER BY count DESC.
+        # Считаем РАЗНЫХ пользователей, а не строки: иначе один человек повторным поиском
+        # поднимает слово в топ. Анонимные запросы (user=NULL) в популярность не входят.
         # values('keyword') ДО annotate() задаёт GROUP BY. order_by() обязателен: у модели есть
         # ordering = ['-created_at'], и без явной сортировки created_at попал бы в GROUP BY,
         # группы разъехались бы по каждой строке и счётчики всегда были бы равны 1.
         queryset = (
-            SearchQuery.objects.values('keyword')
-            .annotate(count=Count('id'))
+            SearchQuery.objects.filter(user__isnull=False)
+            .values('keyword')
+            .annotate(count=Count('user', distinct=True))
             .order_by('-count', 'keyword')[:params.validated_data['limit']]
         )
         return Response(PopularSearchSerializer(queryset, many=True).data)

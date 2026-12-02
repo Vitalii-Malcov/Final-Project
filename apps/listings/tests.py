@@ -40,8 +40,9 @@ class WithStatsTests(BaseAPITestCase):
     def test_counts_are_not_multiplied_by_each_other(self):
         owner = make_user('o@example.com', Role.LANDLORD)
         listing = make_listing(owner)
-        for _ in range(3):
-            ListingView.objects.create(listing=listing)
+        # Просмотры считаются по РАЗНЫМ пользователям: три просмотра от трёх людей.
+        for i in range(3):
+            ListingView.objects.create(listing=listing, user=make_user(f'v{i}@example.com'))
         for i, rating in enumerate((5, 2)):
             make_review(listing, make_user(f'a{i}@example.com'), rating)
         stats = Listing.objects.with_stats().get(pk=listing.pk)
@@ -330,9 +331,10 @@ class ListingSortByPopularityTests(BaseAPITestCase):
         self.a = make_listing(owner, title='Listing A')
         self.b = make_listing(owner, title='Listing B')
         self.c = make_listing(owner, title='Listing C no reviews')
-        for _ in range(3):
-            ListingView.objects.create(listing=self.a)
-        ListingView.objects.create(listing=self.b)
+        # Популярность = число РАЗНЫХ пользователей: A смотрели трое, B — один.
+        for i in range(3):
+            ListingView.objects.create(listing=self.a, user=make_user(f'va{i}@example.com'))
+        ListingView.objects.create(listing=self.b, user=make_user('vb@example.com'))
         for i, (listing, rating) in enumerate([(self.a, 2), (self.b, 5), (self.b, 4)]):
             make_review(listing, make_user(f'r{i}@example.com'), rating)
 
@@ -361,8 +363,8 @@ class ListingSortByPopularityTests(BaseAPITestCase):
         owner = self.a.owner
         make_listing(owner, title='Hidden but very popular', is_active=False)
         hidden = Listing.objects.get(title='Hidden but very popular')
-        for _ in range(10):
-            ListingView.objects.create(listing=hidden)
+        for i in range(10):
+            ListingView.objects.create(listing=hidden, user=make_user(f'vh{i}@example.com'))
         response = APIClient().get(f'{LISTINGS}popular/')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(titles(response), ['Listing A', 'Listing B', 'Listing C no reviews'])
@@ -374,11 +376,10 @@ class ListingViewsHistoryTests(BaseAPITestCase):
         self.tenant = make_user('tenant@example.com')
         self.listing = make_listing(self.owner)
 
-    def test_anonymous_view_is_recorded_without_user(self):
+    def test_anonymous_view_is_not_recorded(self):
         body = APIClient().get(detail(self.listing)).json()
-        self.assertEqual(body['views_count'], 1)
-        view = ListingView.objects.get()
-        self.assertIsNone(view.user)
+        self.assertEqual(body['views_count'], 0)
+        self.assertEqual(ListingView.objects.count(), 0)
 
     def test_authenticated_view_is_recorded_with_user(self):
         client_for(self.tenant).get(detail(self.listing))
@@ -389,11 +390,12 @@ class ListingViewsHistoryTests(BaseAPITestCase):
         self.assertEqual(body['views_count'], 0)
         self.assertEqual(ListingView.objects.count(), 0)
 
-    def test_every_view_counts(self):
+    def test_repeated_views_per_day_are_recorded_once(self):
+        # Обновление страницы не накручивает просмотры: один пользователь — одна запись в сутки.
         client = client_for(self.tenant)
         for _ in range(3):
             body = client.get(detail(self.listing)).json()
-        self.assertEqual((body['views_count'], ListingView.objects.count()), (3, 3))
+        self.assertEqual((body['views_count'], ListingView.objects.count()), (1, 1))
 
     def test_list_does_not_record_views(self):
         APIClient().get(LISTINGS)
@@ -476,9 +478,11 @@ class SearchHistoryTests(BaseAPITestCase):
         self.assertEqual(APIClient().get(f'{LISTINGS}searches/my/').status_code, 401)
 
     def test_popular_searches_group_and_order(self):
+        # Считаются разные пользователи: berlin искали трое, munich — двое, hamburg — один.
+        users = [make_user(f's{i}@example.com') for i in range(3)]
         for word, times in (('berlin', 3), ('hamburg', 1), ('munich', 2)):
-            for _ in range(times):
-                SearchQuery.objects.create(keyword=word)
+            for user in users[:times]:
+                SearchQuery.objects.create(keyword=word, user=user)
         response = APIClient().get(f'{LISTINGS}searches/popular/')  # публично, без токена
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), [{'keyword': 'berlin', 'count': 3}, {'keyword': 'munich', 'count': 2},
@@ -486,7 +490,7 @@ class SearchHistoryTests(BaseAPITestCase):
 
     def test_popular_searches_limit(self):
         for i in range(5):
-            SearchQuery.objects.create(keyword=f'word{i}')
+            SearchQuery.objects.create(keyword=f'word{i}', user=self.tenant)
         self.assertEqual(len(APIClient().get(f'{LISTINGS}searches/popular/?limit=2').json()), 2)
         self.assertEqual(len(APIClient().get(f'{LISTINGS}searches/popular/').json()), 5)
 
@@ -500,5 +504,6 @@ class SearchHistoryTests(BaseAPITestCase):
         # и каждый запрос считался бы отдельно (count всегда 1).
         SearchQuery.objects.create(keyword='berlin', user=self.tenant)
         SearchQuery.objects.create(keyword='berlin', user=self.owner)
-        SearchQuery.objects.create(keyword='berlin')
-        self.assertEqual(APIClient().get(f'{LISTINGS}searches/popular/').json(), [{'keyword': 'berlin', 'count': 3}])
+        SearchQuery.objects.create(keyword='berlin', user=self.tenant)  # повтор того же человека не считается
+        SearchQuery.objects.create(keyword='berlin')                    # аноним в популярность не входит
+        self.assertEqual(APIClient().get(f'{LISTINGS}searches/popular/').json(), [{'keyword': 'berlin', 'count': 2}])

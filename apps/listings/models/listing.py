@@ -2,11 +2,16 @@ from decimal import Decimal
 
 from django.apps import apps
 from django.conf import settings
-from django.core.validators import MaxValueValidator, MinLengthValidator, MinValueValidator
+from django.core.validators import (
+    MaxLengthValidator,
+    MaxValueValidator,
+    MinLengthValidator,
+    MinValueValidator,
+)
 from django.db import models
 from django.db.models import Avg, Count, FloatField, IntegerField, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce, Length
-from django.db.models.lookups import GreaterThanOrEqual
+from django.db.models.lookups import GreaterThanOrEqual, LessThanOrEqual
 
 from apps.core.models import TimeStampedModel, UUIDv7Model
 from apps.listings.choices.housing_types import HousingType
@@ -44,7 +49,9 @@ class ListingQuerySet(models.QuerySet):
             ListingView.objects.filter(listing=OuterRef('pk'))
             .order_by()                 # сбрасываем ordering модели, иначе он попадёт в GROUP BY
             .values('listing')          # группировка по объявлению
-            .annotate(c=Count('pk'))
+            # Считаем РАЗНЫХ пользователей, а не строки: иначе один человек обновлением
+            # страницы поднимает объявление в топ.
+            .annotate(c=Count('user', distinct=True))
             .values('c')
         )
         # У отзыва нет своего поля listing: объявление берётся из брони (booking__listing).
@@ -82,7 +89,7 @@ class Listing(UUIDv7Model, TimeStampedModel):
         related_name='listings',
     )
     title = models.CharField(max_length=200, validators=[MinLengthValidator(5)])
-    description = models.TextField(validators=[MinLengthValidator(20)])
+    description = models.TextField(validators=[MinLengthValidator(20), MaxLengthValidator(5000)])
     city = models.CharField(max_length=100, db_index=True)  # по городу фильтруют чаще всего
     district = models.CharField(max_length=100, blank=True)
     address = models.CharField(max_length=255)
@@ -121,6 +128,10 @@ class Listing(UUIDv7Model, TimeStampedModel):
             models.CheckConstraint(condition=GreaterThanOrEqual(Length('title'), 5), name='listing_title_min_5'),
             models.CheckConstraint(
                 condition=GreaterThanOrEqual(Length('description'), 20), name='listing_description_min_20',
+            ),
+            # Верхний предел: без него в описание можно сложить десятки килобайт текста.
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length('description'), 5000), name='listing_description_max_5000',
             ),
             models.CheckConstraint(condition=~Q(city=''), name='listing_city_not_empty'),
             models.CheckConstraint(condition=~Q(address=''), name='listing_address_not_empty'),
