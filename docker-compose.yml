@@ -39,6 +39,3 @@ services:
         condition: service_healthy   # web стартует, только когда db прошла healthcheck
     ports:
       - "${WEB_PORT:-8000}:8000"
-
-volumes:
-  mysql_data:

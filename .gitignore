@@ -17,3 +17,6 @@ media/
 
 # Защитa проекта (не публикуем)
 docs/defense.md
+
+# Данные MySQL из docker compose (bind mount), в git не попадают
+mysql_data/

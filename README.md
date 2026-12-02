@@ -183,7 +183,7 @@ docker compose exec web python manage.py createsuperuser
 API: `http://localhost:${WEB_PORT:-8000}/api/v1/`, админка: `/admin/`.
 
 Что делает compose:
-- `db` (mysql:8.4) с healthcheck и томом `mysql_data`. **Порт наружу не публикуется**: приложение
+- `db` (mysql:8.4) с healthcheck; данные лежат в папке `mysql_data/` рядом с compose-файлом (bind mount, в git не попадает). **Порт наружу не публикуется**: приложение
   обращается к базе по внутреннему имени `db`, поэтому не конфликтует с MySQL на хосте и не
   доступен из интернета.
 - `web` стартует, только когда `db` прошла healthcheck. Команда запуска: `migrate` →
@@ -203,8 +203,8 @@ API: `http://localhost:${WEB_PORT:-8000}/api/v1/`, админка: `/admin/`.
 | `BOOKING_CANCELLATION_DEADLINE_DAYS` | срок отмены брони, дней до заезда |
 | `WEB_PORT` | порт приложения на хосте (по умолчанию 8000) |
 
-Полезные команды: `docker compose logs -f web`, `docker compose down` (данные сохранятся),
-`docker compose down -v` (**удалит данные БД**).
+Полезные команды: `docker compose logs -f web`, `docker compose down` (данные сохранятся в `mysql_data/`).
+Для полного сброса БД остановите контейнеры (`docker compose down`) и удалите папку `mysql_data/`.
 
 ## Тесты
 
@@ -251,7 +251,7 @@ python manage.py test
 
 | Симптом | Причина и решение |
 |---|---|
-| `Access denied` от web при втором запуске после смены `MYSQL_PASSWORD` | образ mysql применяет пароль только при создании тома. Верните старый пароль либо `docker compose down -v` (удалит данные) |
+| `Access denied` от web при втором запуске после смены `MYSQL_PASSWORD` | образ mysql применяет пароль только при первом создании БД. Верните старый пароль либо остановите контейнеры и удалите папку `mysql_data/` (данные пропадут) |
 | `DisallowedHost` / 400 на сервере | IP или домен не указан в `ALLOWED_HOSTS` |
 | 403 CSRF в админке | не указан `CSRF_TRUSTED_ORIGINS` (со схемой `http://`) |
 | compose пишет `variable is not set` | в значении `.env` есть `$`; возьмите значение в одинарные кавычки |
