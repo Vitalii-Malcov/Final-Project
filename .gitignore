@@ -13,6 +13,7 @@ media/
 
 # IDE
 .idea/
+.idea_backup/
 .vscode/
 
 # Защитa проекта (не публикуем)
