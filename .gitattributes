@@ -1,0 +1,3 @@
+# Skripte und Nginx-Konfiguration laufen auf Linux: immer LF
+*.sh text eol=lf
+deploy/nginx/* text eol=lf
