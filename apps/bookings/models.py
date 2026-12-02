@@ -1,12 +1,29 @@
 from datetime import timedelta
 
 from django.conf import settings
+from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
 
 from apps.bookings.choices.statuses import BookingStatus
 from apps.core.models import TimeStampedModel, UUIDv7Model
+
+# Максимальная длина брони в ночах.
+MAX_NIGHTS = 365
+
+# Код ошибки clean(): даты заняты подтверждённой бронью. Сервис по нему отличает
+# конфликт состояния (409) от неверных данных (400).
+DATES_TAKEN_CODE = 'dates_taken'
+
+# Допустимые переходы статусов: единственное место, где описан жизненный цикл брони.
+# Из отклонённой и отменённой брони выхода нет. Подтверждённую можно только отменить.
+ALLOWED_TRANSITIONS = {
+    BookingStatus.PENDING:   {BookingStatus.CONFIRMED, BookingStatus.REJECTED, BookingStatus.CANCELLED},
+    BookingStatus.CONFIRMED: {BookingStatus.CANCELLED},
+    BookingStatus.REJECTED:  set(),
+    BookingStatus.CANCELLED: set(),
+}
 
 
 class BookingQuerySet(models.QuerySet):
@@ -21,11 +38,16 @@ class BookingQuerySet(models.QuerySet):
         return self.filter(start_date__lt=end_date, end_date__gt=start_date)
 
     def active(self):
-        """Текущие и будущие: ожидает или подтверждено, и ещё не закончились."""
+        """Текущие и будущие: ожидает или подтверждено, и ещё не закончились.
+
+        Просроченные заявки (pending, заезд уже наступил) не считаются активными:
+        подтвердить их нельзя, статус в БД при этом не меняется (см. Booking.is_expired).
+        """
+        today = timezone.localdate()  # localdate: «сегодня» по Берлину, а не по UTC
         return self.filter(
             status__in=[BookingStatus.PENDING, BookingStatus.CONFIRMED],
-            end_date__gt=timezone.localdate(),  # localdate: «сегодня» по Берлину, а не по UTC
-        )
+            end_date__gt=today,
+        ).exclude(status=BookingStatus.PENDING, start_date__lt=today)
 
     def completed(self):
         """Прошедшие: подтверждённые, выезд наступил. Только по ним можно писать отзыв."""
@@ -94,3 +116,60 @@ class Booking(UUIDv7Model, TimeStampedModel):
     @property
     def is_completed(self):
         return self.status == BookingStatus.CONFIRMED and self.end_date <= timezone.localdate()
+
+    @property
+    def is_expired(self):
+        """Заявка просрочена: ожидает ответа, а день заезда уже наступил.
+
+        Статус в БД не меняем (фоновых задач в проекте нет): правило применяется
+        при чтении (active()) и при действиях (подтвердить такую заявку нельзя).
+        """
+        return self.status == BookingStatus.PENDING and self.start_date < timezone.localdate()
+
+    def can_transition_to(self, new_status):
+        """Разрешён ли переход из текущего статуса в new_status (см. ALLOWED_TRANSITIONS)."""
+        return new_status in ALLOWED_TRANSITIONS.get(self.status, set())
+
+    def clean(self, check_overlap=True):
+        """Правила одной брони. Их проверяют сервис (full_clean) и сериализатор.
+
+        check_overlap=False отключает проверку пересечений: сериализатору она не нужна,
+        потому что работает только под блокировкой объявления (см. services.py).
+        """
+        errors = {}
+
+        if self.start_date and self.end_date:
+            if self.end_date <= self.start_date:
+                # Совпадает с CheckConstraint в БД, но клиент получает понятный 400,
+                # а не IntegrityError.
+                errors['end_date'] = 'End date must be after start date.'
+            elif self.nights > MAX_NIGHTS:
+                errors['end_date'] = f'Booking cannot be longer than {MAX_NIGHTS} nights.'
+
+        # «Не в прошлом» и «объявление активно» — условия СОЗДАНИЯ: у существующей брони
+        # заезд со временем уходит в прошлое, а объявление могут скрыть.
+        if self._state.adding and self.start_date and self.start_date < timezone.localdate():
+            errors['start_date'] = 'Start date cannot be in the past.'
+
+        if self.listing_id:
+            if self.listing.owner_id == self.tenant_id:
+                errors['listing'] = 'You cannot book your own listing.'
+            elif self._state.adding and not self.listing.is_active:
+                errors['listing'] = 'Listing not found or not available for booking.'
+
+        if check_overlap and not errors and self.listing_id and self.start_date and self.end_date:
+            # Пересечение с ПОДТВЕРЖДЁННОЙ бронью этого объявления. exclude(pk=...) нужен,
+            # чтобы бронь не конфликтовала сама с собой при подтверждении.
+            taken = (
+                Booking.objects.filter(listing_id=self.listing_id, status=BookingStatus.CONFIRMED)
+                .overlapping(self.start_date, self.end_date)
+                .exclude(pk=self.pk)
+                .exists()
+            )
+            if taken:
+                errors[NON_FIELD_ERRORS] = ValidationError(
+                    'The listing is already booked for these dates.', code=DATES_TAKEN_CODE,
+                )
+
+        if errors:
+            raise ValidationError(errors)

@@ -1,12 +1,11 @@
-from django.utils import timezone
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from apps.bookings.choices.statuses import BookingStatus
+from apps.bookings import services
 from apps.bookings.models import Booking
 from apps.listings.models import Listing
 from apps.listings.serializers import OwnerSerializer
-
-MAX_NIGHTS = 365
 
 # Значения ?state= для GET bookings/ -> см. BookingListView.get_queryset.
 BOOKING_STATES = ('active', 'completed', 'cancelled', 'rejected')
@@ -44,17 +43,19 @@ class BookingSerializer(serializers.ModelSerializer):
 
 
 class BookingCreateSerializer(serializers.ModelSerializer):
-    """Создание брони: проверяет только то, что можно проверить без блокировок.
+    """Создание брони: проверяет то, что можно проверить без блокировок.
 
-    Проверки «даты свободны» здесь НЕТ намеренно: она зависит от других броней и должна
-    выполняться под блокировкой объявления (см. BookingListView.create), иначе между
-    проверкой и записью успеет проскочить параллельный запрос.
+    Правила одной брони (даты, своё объявление, активность объявления) описаны в
+    Booking.clean() и здесь не дублируются. Проверки «даты свободны» здесь НЕТ
+    намеренно: она зависит от других броней и выполняется под блокировкой
+    объявления (services.create_booking), иначе между проверкой и записью успеет
+    проскочить параллельный запрос.
     """
 
-    # Только активные объявления: на скрытое бронировать нельзя. Несуществующий id и
-    # неактивное объявление дают одинаковый ответ 400 — наличие скрытого не раскрываем.
+    # Несуществующий id и неактивное объявление дают одинаковый ответ 400 (текст ошибки
+    # про неактивное объявление задаёт Booking.clean()): наличие скрытого не раскрываем.
     listing = serializers.PrimaryKeyRelatedField(
-        queryset=Listing.objects.filter(is_active=True),
+        queryset=Listing.objects.all(),
         error_messages={
             'does_not_exist': 'Listing not found or not available for booking.',
             'incorrect_type': 'Listing id must be a valid UUID.',
@@ -66,31 +67,15 @@ class BookingCreateSerializer(serializers.ModelSerializer):
         fields = ('listing', 'start_date', 'end_date')
 
     def validate(self, attrs):
-        start, end = attrs['start_date'], attrs['end_date']
-        today = timezone.localdate()  # «сегодня» по Берлину (TIME_ZONE), а не по UTC
-
-        errors = {}
-        if start < today:
-            errors['start_date'] = 'Start date cannot be in the past.'
-        if end <= start:
-            # Совпадает с CheckConstraint в БД, но здесь клиент получает понятный 400,
-            # а не IntegrityError.
-            errors['end_date'] = 'End date must be after start date.'
-        elif (end - start).days > MAX_NIGHTS:
-            errors['end_date'] = f'Booking cannot be longer than {MAX_NIGHTS} nights.'
-        if errors:
-            raise serializers.ValidationError(errors)
-
-        if attrs['listing'].owner_id == self.context['request'].user.id:
-            raise serializers.ValidationError({'listing': 'You cannot book your own listing.'})
+        booking = Booking(tenant=self.context['request'].user, **attrs)
+        try:
+            booking.clean(check_overlap=False)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.message_dict)
         return attrs
 
     def create(self, validated_data):
-        # Цена за ночь ФИКСИРУЕТСЯ сейчас (копия listing.price). Если арендодатель потом
-        # поднимет цену объявления, договорённая цена брони не изменится.
-        # total_price отдельно не сохраняем — его вычисляет свойство модели.
-        validated_data['price_per_night'] = validated_data['listing'].price
-        return super().create(validated_data)
+        return services.create_booking(self.context['request'].user, validated_data)
 
 
 class BookingStateFilterSerializer(serializers.Serializer):

@@ -1,13 +1,11 @@
-from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from rest_framework import status
-from rest_framework.exceptions import APIException
 from rest_framework.generics import GenericAPIView, ListAPIView, ListCreateAPIView, RetrieveAPIView
 from rest_framework.response import Response
 
 from apps.bookings.choices.statuses import BookingStatus
+from apps.bookings import services
 from apps.bookings.models import Booking
 from apps.bookings.serializers import (
     BookingCreateSerializer,
@@ -16,46 +14,11 @@ from apps.bookings.serializers import (
     BookingStatusFilterSerializer,
 )
 from apps.core.permissions import CanManageBookings, IsTenant
-from apps.listings.models import Listing
-
-
-class BookingConflict(APIException):
-    """409 Conflict: запрос корректен, но противоречит ТЕКУЩЕМУ состоянию данных.
-
-    Отличие от 400: при 400 клиент прислал неверные данные (даты в прошлом). При 409
-    данные верные, но сейчас действие невозможно (даты заняты, бронь уже
-    подтверждена, срок отмены прошёл). Позже, в другом состоянии, тот же запрос
-    мог бы пройти.
-
-    Исключение, брошенное внутри `with transaction.atomic()`, ОТКАТЫВАЕТ транзакцию
-    целиком, так что частично применённых изменений не останется.
-    """
-
-    status_code = status.HTTP_409_CONFLICT
-    default_detail = 'Conflict with the current state of the booking.'
-    default_code = 'conflict'
 
 
 def booking_queryset():
     """Бронь + объявление + арендатор одним запросом (иначе N+1 в списках)."""
     return Booking.objects.select_related('listing', 'tenant')
-
-
-def lock_listing(listing_id):
-    """Берёт блокировку на строку объявления до конца текущей транзакции.
-
-    SELECT ... FOR UPDATE: пока транзакция не завершилась, любая другая транзакция,
-    которая тоже пытается заблокировать эту же строку, ЖДЁТ. Это превращает
-    «проверить пересечения -> записать» из двух шагов, между которыми может вклиниться
-    параллельный запрос, в один неделимый шаг.
-
-    Блокируем именно объявление, а не брони: пересечения ищутся среди всех броней
-    объявления, включая ещё не существующие. Заблокировать то, чего нет, нельзя,
-    а строка объявления есть всегда и служит «замком» для всех его броней.
-    Работает ТОЛЬКО внутри transaction.atomic(): вне транзакции блокировка
-    снимается сразу после запроса, и смысла в ней нет.
-    """
-    return Listing.objects.select_for_update().get(pk=listing_id)
 
 
 # ---------------------------------------------------------------- арендатор
@@ -87,29 +50,7 @@ class BookingListCreateView(ListCreateAPIView):
     def create(self, request, *args, **kwargs):
         serializer = BookingCreateSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)  # неверные данные -> 400
-        listing = serializer.validated_data['listing']
-        start = serializer.validated_data['start_date']
-        end = serializer.validated_data['end_date']
-
-        with transaction.atomic():
-            # Замок на объявление: создание и подтверждение броней этого объявления
-            # выстраиваются в очередь, а не выполняются одновременно.
-            lock_listing(listing.pk)
-
-            # 1) Пересечение с ПОДТВЕРЖДЁННОЙ бронью любого арендатора: эти даты заняты.
-            #    (pending чужих не мешает: это лишь заявки, выберет арендодатель.)
-            if Booking.objects.filter(listing=listing, status=BookingStatus.CONFIRMED) \
-                    .overlapping(start, end).exists():
-                raise BookingConflict('The listing is already booked for these dates.')
-
-            # 2) Пересечение с СОБСТВЕННОЙ заявкой того же арендатора: две заявки на одни
-            #    и те же даты от одного человека — это ошибка или двойной клик.
-            if Booking.objects.filter(listing=listing, tenant=request.user, status=BookingStatus.PENDING) \
-                    .overlapping(start, end).exists():
-                raise BookingConflict('You already have a pending request for overlapping dates.')
-
-            booking = serializer.save(tenant=request.user)  # price_per_night фиксируется в create()
-
+        booking = serializer.save()                # правила и блокировки: services.create_booking
         return Response(BookingSerializer(booking_queryset().get(pk=booking.pk)).data,
                         status=status.HTTP_201_CREATED)
 
@@ -123,26 +64,7 @@ class BookingCancelView(GenericAPIView):
     def patch(self, request, pk):
         # Только СВОЯ бронь: по чужой id ответ 404, существование не раскрываем.
         get_object_or_404(Booking, pk=pk, tenant=request.user)
-
-        with transaction.atomic():
-            # Блокируем строку брони и перечитываем её: пока мы проверяли, владелец мог
-            # успеть подтвердить/отклонить бронь, и статус из первого чтения устарел.
-            booking = Booking.objects.select_for_update().get(pk=pk)
-
-            if booking.status not in (BookingStatus.PENDING, BookingStatus.CONFIRMED):
-                raise BookingConflict(f'A booking with status "{booking.status}" cannot be cancelled.')
-
-            # Отменять можно не позже, чем за N дней до заезда (N из .env, по умолчанию 1).
-            # Свойство cancellation_deadline = start_date - N дней. Сравниваем с «сегодня»
-            # по Берлину: в сам день дедлайна отмена ещё разрешена, на следующий уже нет.
-            if timezone.localdate() > booking.cancellation_deadline:
-                raise BookingConflict(
-                    f'Cancellation deadline has passed (last day to cancel: {booking.cancellation_deadline}).'
-                )
-
-            booking.status = BookingStatus.CANCELLED
-            booking.save(update_fields=['status', 'updated_at'])  # без updated_at дата изменения не обновится
-
+        services.cancel_booking(pk, request.user)
         return Response(BookingSerializer(booking_queryset().get(pk=pk)).data)
 
 
@@ -182,6 +104,7 @@ class BookingConfirmView(GenericAPIView):
     """PATCH bookings/<id>/confirm/ — владелец подтверждает заявку.
 
     Самое чувствительное место проекта: после подтверждения даты считаются занятыми.
+    Блокировки и защита от двойного подтверждения пересекающихся дат: services.confirm_booking.
     """
 
     permission_classes = [CanManageBookings]
@@ -189,45 +112,8 @@ class BookingConfirmView(GenericAPIView):
 
     def patch(self, request, pk):
         # Только заявки на СВОИ объявления; чужие -> 404.
-        booking = get_object_or_404(Booking, pk=pk, listing__owner=request.user)
-
-        with transaction.atomic():
-            # ШАГ 1. Замок на объявление. Два параллельных confirm по одному объявлению
-            # теперь идут строго друг за другом. Без замка оба прочли бы «подтверждённых
-            # пересечений нет», оба записали бы confirmed, и жильё оказалось бы
-            # забронировано дважды. Порядок блокировок всегда «объявление -> бронь»,
-            # так транзакции не могут заблокировать друг друга навечно (deadlock).
-            lock_listing(booking.listing_id)
-
-            # ШАГ 2. Перечитываем бронь УЖЕ под замком: пока мы ждали, соседний confirm
-            # мог отклонить именно эту заявку, и статус из первого чтения устарел.
-            booking = Booking.objects.select_for_update().get(pk=pk)
-
-            if booking.status != BookingStatus.PENDING:
-                raise BookingConflict(f'Only pending bookings can be confirmed (current status: "{booking.status}").')
-            if booking.start_date < timezone.localdate():
-                raise BookingConflict('Cannot confirm a booking whose start date is in the past.')
-
-            # ШАГ 3. Конфликт с уже подтверждённой бронью -> 409.
-            # exclude(pk=...) — чтобы бронь не конфликтовала сама с собой.
-            if Booking.objects.filter(listing_id=booking.listing_id, status=BookingStatus.CONFIRMED) \
-                    .overlapping(booking.start_date, booking.end_date) \
-                    .exclude(pk=booking.pk).exists():
-                raise BookingConflict('These dates are already taken by another confirmed booking.')
-
-            # ШАГ 4. Подтверждаем.
-            booking.status = BookingStatus.CONFIRMED
-            booking.save(update_fields=['status', 'updated_at'])
-
-            # ШАГ 5. Все остальные pending с пересекающимися датами отклоняем автоматически:
-            # они больше не могут быть подтверждены, и арендаторам незачем ждать вечно.
-            # update() — один UPDATE для всех строк сразу. Он НЕ вызывает save(), поэтому
-            # auto_now не срабатывает, и updated_at выставляем вручную.
-            Booking.objects.filter(listing_id=booking.listing_id, status=BookingStatus.PENDING) \
-                .overlapping(booking.start_date, booking.end_date) \
-                .exclude(pk=booking.pk) \
-                .update(status=BookingStatus.REJECTED, updated_at=timezone.now())
-
+        get_object_or_404(Booking, pk=pk, listing__owner=request.user)
+        services.confirm_booking(pk, request.user)
         return Response(BookingSerializer(booking_queryset().get(pk=pk)).data)
 
 
@@ -239,16 +125,5 @@ class BookingRejectView(GenericAPIView):
 
     def patch(self, request, pk):
         get_object_or_404(Booking, pk=pk, listing__owner=request.user)
-
-        with transaction.atomic():
-            # Блокируем бронь и перечитываем: параллельный confirm мог её уже изменить.
-            # Замок на объявление не нужен: отклонение освобождает даты и ничего не занимает.
-            booking = Booking.objects.select_for_update().get(pk=pk)
-
-            if booking.status != BookingStatus.PENDING:
-                raise BookingConflict(f'Only pending bookings can be rejected (current status: "{booking.status}").')
-
-            booking.status = BookingStatus.REJECTED
-            booking.save(update_fields=['status', 'updated_at'])
-
+        services.reject_booking(pk, request.user)
         return Response(BookingSerializer(booking_queryset().get(pk=pk)).data)
