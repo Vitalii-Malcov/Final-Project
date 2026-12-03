@@ -1,11 +1,15 @@
 # Produktion auf AWS EC2: Nginx (HTTPS) -> Gunicorn/Django -> AWS RDS MySQL.
-# Start: docker compose --env-file .env.production -f docker-compose.ec2.yml up -d --build
+# Erste Installation:  bash deploy/init-https.sh
+# Update:   bash deploy/push.sh (auf dem PC);  Rollback: bash deploy/rollback.sh (auf dem Server).
 # Die Datenbank läuft NICHT hier, sondern in Amazon RDS (Zugangsdaten in .env.production).
-# Die lokale Entwicklung (docker-compose.yml) und der Test gegen RDS (docker-compose.aws.yaml)
-# bleiben unverändert.
+# Die lokale Entwicklung (docker-compose.yml) bleibt unverändert; docker-compose.aws.yaml ist nur
+# für lokales Django gegen RDS über einen SSH-Tunnel (siehe README).
 services:
   web:
     build: .
+    # Eigener Image-Name (nicht "final-project-web" der lokalen Entwicklung): deploy.sh baut das neue
+    # Image, prüft es und setzt erst dann das Tag :latest. Das Tag :rollback hält die Vorversion.
+    image: ${WEB_IMAGE:-rental-housing-web}:latest
     restart: unless-stopped
     env_file: .env.production
     environment:
@@ -19,6 +23,28 @@ services:
     # Kein "ports": Gunicorn ist nur im Docker-Netz für Nginx erreichbar, nicht aus dem Internet.
     expose:
       - "8000"
+    # Healthcheck: GET auf die öffentliche Inseratsliste (ohne Suchbegriff: schreibt nichts in die
+    # Datenbank, braucht kein JWT). Sie liest aus der DB, prüft also Gunicorn, Django und RDS.
+    # Host-Header und X-Forwarded-Proto simulieren den Zugriff über Nginx (sonst ALLOWED_HOSTS/HTTPS-Redirect).
+    # start_period: migrate + collectstatic + Start von Gunicorn auf t3.micro; in dieser Zeit
+    # zählen Fehlversuche nicht.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import os, sys, urllib.request
+          host = os.environ.get("ALLOWED_HOSTS", "localhost").split(",")[0].strip()
+          req = urllib.request.Request(
+              "http://127.0.0.1:8000/api/v1/listings/?page_size=1",
+              headers={"Host": host, "X-Forwarded-Proto": "https"},
+          )
+          sys.exit(0 if urllib.request.urlopen(req, timeout=5).status == 200 else 1)
+      interval: 15s
+      timeout: 8s
+      retries: 3
+      start_period: 90s
     # Eigener Startbefehl: Anzahl der Worker über GUNICORN_WORKERS steuerbar (kleine Instanz: 2).
     command:
       - sh
@@ -30,7 +56,7 @@ services:
         --workers "$${GUNICORN_WORKERS:-2}" --access-logfile -
 
   nginx:
-    image: nginx:1.27-alpine
+    image: nginx:1.27.5-alpine   # Version fixiert (geprüft am 2026-12-03)
     restart: unless-stopped
     depends_on:
       - web
@@ -48,7 +74,7 @@ services:
       - letsencrypt:/etc/letsencrypt:ro
 
   certbot:
-    image: certbot/certbot:latest
+    image: certbot/certbot:v5.10.0   # Version fixiert (geprüft am 2026-12-03)
     restart: unless-stopped
     volumes:
       - certbot-www:/var/www/certbot
@@ -63,7 +89,7 @@ services:
   # Nur für die erste Zertifikatsausstellung (docker compose --profile bootstrap ...).
   nginx-bootstrap:
     profiles: ["bootstrap"]
-    image: nginx:1.27-alpine
+    image: nginx:1.27.5-alpine
     ports:
       - "80:80"
     volumes:

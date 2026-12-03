@@ -2,7 +2,8 @@
 # mysqlclient — C-расширение: для сборки нужен компилятор и заголовки клиента MySQL.
 # Эти пакеты тяжёлые (~250 МБ), поэтому собираем в отдельной стадии и в финальный
 # образ не берём: туда попадут только готовые .whl.
-FROM python:3.14-slim AS builder
+# Версия зафиксирована (проверена 2026-12-03): сборка воспроизводима, образ не меняется «сам».
+FROM python:3.14.10-slim AS builder
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential pkg-config default-libmysqlclient-dev \
@@ -16,7 +17,7 @@ RUN pip wheel --no-cache-dir --wheel-dir /wheels -r requirements.txt
 
 
 # ---------- Стадия 2: итоговый образ ----------
-FROM python:3.14-slim
+FROM python:3.14.10-slim
 
 # Только РАНТАЙМ-библиотека клиента MySQL (без компилятора и заголовков).
 RUN apt-get update \

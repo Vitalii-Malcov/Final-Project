@@ -1,46 +1,28 @@
 #!/usr/bin/env bash
-# Rollback der Anwendung auf die vorherige funktionierende Version, ohne neu zu bauen.
-#
-# Vor jedem Update einmal die aktuelle Version sichern (Image-Tag "rollback" + Kopie des Codes):
-#   bash deploy/rollback.sh --prepare
-# Bei Problemen nach dem Update zurückrollen:
+# Rollback der Anwendung auf die Version vor dem letzten Update (auf dem Server).
 #   bash deploy/rollback.sh
 #
-# Die Datenbank wird nicht angefasst. Das ist nur sicher, solange das Update keine neuen
-# Migrationen enthält (bei diesem Update: keine). Sonst zuerst die Migrationen prüfen.
+# Die Rücksicherung legt deploy.sh automatisch vor jedem Update an (nichts mehr manuell vorbereiten):
+#   - Code ohne .env*, certs, .git, Schlüssel, lokale Datenbanken: ~/Final-Project.rollback
+#   - das vorher laufende Docker-Image: Tag :rollback
+# Wiederhergestellt wird der Code EXAKT (von der neuen Version hinzugefügte Dateien werden entfernt).
+# .env.production, certs/ und die Let's-Encrypt-Zertifikate (Docker-Volume) bleiben unverändert.
+#
+# WICHTIG: Ein Image-Rollback setzt die Datenbank NICHT zurück. Hat das letzte Update Migrationen
+# angewendet, bricht das Skript mit einer Erklärung ab. RDS wird hier nie automatisch wiederhergestellt.
 set -euo pipefail
-cd "$(dirname "$0")/.."
 
-COMPOSE="docker compose --env-file .env.production -f docker-compose.ec2.yml"
-BACKUP_DIR="$(pwd).rollback"
-# Name des web-Images aus der Compose-Konfiguration (z. B. final-project-web).
-IMAGE="$($COMPOSE config --images | grep -E -- '-web$' | head -n 1)"
-if [ -z "$IMAGE" ]; then
-  echo "Image des Dienstes web nicht gefunden." >&2
-  exit 1
-fi
+APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+ROLLBACK_DIR="$APP_DIR.rollback"
+# shellcheck source=lib.sh
+source "$APP_DIR/deploy/lib.sh"
 
-if [ "${1:-}" = "--prepare" ]; then
-  docker tag "$IMAGE:latest" "$IMAGE:rollback"
-  rm -rf "$BACKUP_DIR"
-  cp -a "$(pwd)" "$BACKUP_DIR"   # inkl. .env.production (Rechte bleiben erhalten)
-  echo "Sicherung angelegt: Image $IMAGE:rollback und Code in $BACKUP_DIR"
-  exit 0
-fi
+main() {
+  command -v docker >/dev/null || die "docker nicht gefunden."
+  [ -f "$APP_DIR/$ENV_FILE" ] || die "$APP_DIR/$ENV_FILE fehlt."
+  do_rollback
+}
 
-if ! docker image inspect "$IMAGE:rollback" >/dev/null 2>&1; then
-  echo "Kein Image $IMAGE:rollback vorhanden. Zuerst 'bash deploy/rollback.sh --prepare' vor dem Update ausführen." >&2
-  exit 1
-fi
-
-echo "==> Image zurücksetzen"
-docker tag "$IMAGE:rollback" "$IMAGE:latest"
-
-if [ -d "$BACKUP_DIR" ]; then
-  echo "==> Code aus der Sicherung wiederherstellen"
-  cp -a "$BACKUP_DIR"/. .
-fi
-
-echo "==> Anwendung mit dem alten Image neu starten (ohne Build)"
-$COMPOSE up -d --no-build --force-recreate web
-$COMPOSE ps
+# Alles in einer Funktion + exit: Bash liest das Skript bis zum Ende, bevor der Code ersetzt wird.
+main "$@"
+exit 0

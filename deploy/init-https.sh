@@ -8,13 +8,21 @@ cd "$(dirname "$0")/.."
 
 COMPOSE="docker compose --env-file .env.production -f docker-compose.ec2.yml"
 # Nur die zwei benötigten Werte lesen (die Datei wird nicht als Shell-Skript ausgeführt).
-DOMAIN="$(grep -E '^DOMAIN=' .env.production | cut -d= -f2-)"
-EMAIL="$(grep -E '^LETSENCRYPT_EMAIL=' .env.production | cut -d= -f2-)"
+# "|| true": grep ohne Treffer liefert Exit-Code 1; unter "set -e -o pipefail" würde das Skript sonst
+# stillschweigend beenden, statt die verständliche Fehlermeldung unten auszugeben.
+DOMAIN="$({ grep -E '^DOMAIN=' .env.production || true; } | head -n 1 | cut -d= -f2- | tr -d "'\"")"
+EMAIL="$({ grep -E '^LETSENCRYPT_EMAIL=' .env.production || true; } | head -n 1 | cut -d= -f2- | tr -d "'\"")"
 if [ -z "$DOMAIN" ]; then
-  echo "DOMAIN muss in .env.production stehen." >&2
+  echo "DOMAIN fehlt in .env.production (z. B. DOMAIN=3-77-211-172.sslip.io)." >&2
   exit 1
 fi
-# Ohne E-Mail: Registrierung ohne Kontaktadresse (keine Ablauf-Erinnerungen von Let's Encrypt).
+# Gültiger Hostname: Buchstaben, Ziffern, Punkte, Bindestriche; mindestens ein Punkt.
+if ! [[ "$DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z0-9-]+$ ]]; then
+  echo "DOMAIN in .env.production ist kein gültiger Hostname: '$DOMAIN'." >&2
+  exit 1
+fi
+# Ohne E-Mail (LETSENCRYPT_EMAIL leer oder nicht vorhanden): Registrierung ohne Kontaktadresse
+# (keine Ablauf-Erinnerungen von Let's Encrypt). So ist das Zertifikat auf dem Server registriert.
 if [ -n "$EMAIL" ]; then EMAIL_ARG="--email $EMAIL"; else EMAIL_ARG="--register-unsafely-without-email"; fi
 
 STAGING_ARG=""

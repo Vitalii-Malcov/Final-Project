@@ -1,6 +1,6 @@
 services:
   db:
-    image: mysql:8.4
+    image: mysql:8.4.13   # версия зафиксирована (проверена 2026-12-03)
     restart: unless-stopped
     environment:
       # Эти переменные читает ТОЛЬКО образ mysql при первом создании тома: он создаёт
@@ -20,7 +20,9 @@ services:
     healthcheck:
       # «Контейнер запущен» не значит «MySQL принимает подключения»: первая
       # инициализация занимает десятки секунд. Healthcheck говорит, когда база реально готова.
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      # Без пароля в аргументах (иначе он виден в списке процессов контейнера): ping по TCP
+      # отвечает, только когда сервер реально принимает подключения.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
       interval: 5s
       timeout: 5s
       retries: 20
