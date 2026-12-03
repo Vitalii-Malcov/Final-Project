@@ -96,6 +96,11 @@ class SearchQuerySerializer(serializers.ModelSerializer):
         model = SearchQuery
         fields = ('id', 'keyword', 'created_at')
         read_only_fields = fields
+        extra_kwargs = {
+            'id': {'help_text': 'Entry ID.'},
+            'keyword': {'help_text': 'Normalized search keywords (lower case).'},
+            'created_at': {'help_text': 'When the search was made.'},
+        }
 
 
 class PopularSearchSerializer(serializers.Serializer):
@@ -104,8 +109,8 @@ class PopularSearchSerializer(serializers.Serializer):
     Это не модель, а результат GROUP BY keyword + COUNT(*), поэтому обычный Serializer.
     """
 
-    keyword = serializers.CharField()
-    count = serializers.IntegerField()
+    keyword = serializers.CharField(help_text='Normalized search keywords.')
+    count = serializers.IntegerField(help_text='Number of different users who searched for it.')
 
 
 class PopularLimitSerializer(serializers.Serializer):

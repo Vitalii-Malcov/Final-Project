@@ -1,5 +1,7 @@
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiExample, OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import status
 from rest_framework.generics import GenericAPIView, ListAPIView, ListCreateAPIView, RetrieveAPIView
 from rest_framework.response import Response
@@ -12,6 +14,16 @@ from apps.bookings.serializers import (
     BookingSerializer,
     BookingStateFilterSerializer,
     BookingStatusFilterSerializer,
+    BOOKING_STATES,
+)
+from apps.core.openapi import (
+    BOOKING_ID,
+    ERR_CONFLICT,
+    ERR_FORBIDDEN,
+    ERR_NOT_FOUND,
+    ERR_UNAUTHORIZED,
+    TAG_BOOKINGS,
+    validation_error,
 )
 from apps.core.permissions import CanManageBookings, IsTenant
 
@@ -23,6 +35,53 @@ def booking_queryset():
 
 # ---------------------------------------------------------------- арендатор
 
+@extend_schema_view(
+    get=extend_schema(
+        tags=[TAG_BOOKINGS],
+        summary='List my bookings',
+        description=(
+            'Bookings made by the current tenant, newest first. Filter with `state`. '
+            'Requires the **tenant** role. Paginated.'
+        ),
+        parameters=[OpenApiParameter(
+            'state', OpenApiTypes.STR, enum=list(BOOKING_STATES),
+            description=(
+                '`active` - pending or confirmed and not finished yet; `completed` - confirmed and the '
+                'check-out date has passed; `cancelled` - cancelled by me; `rejected` - rejected by the landlord. '
+                'Without `state` all bookings are returned.'),
+        )],
+        responses={
+            200: BookingSerializer,
+            400: validation_error({'state': ['"foo" is not a valid choice.']}),
+            401: ERR_UNAUTHORIZED,
+            403: ERR_FORBIDDEN,
+        },
+    ),
+    post=extend_schema(
+        tags=[TAG_BOOKINGS],
+        summary='Request a booking',
+        description=(
+            'Creates a booking request with status `pending`; the landlord must confirm it. '
+            'Requires the **tenant** role. The listing must be active, it must not be your own, '
+            'check-out must be after check-in, and the dates must not be taken by a confirmed booking. '
+            'The price per night is fixed at the moment of booking.'
+        ),
+        request=BookingCreateSerializer,
+        examples=[OpenApiExample(
+            'Book a flat',
+            value={'listing': '0197a1c2-7b3e-7c11-9a4d-2f6e8b1d3c55', 'start_date': '2027-02-10',
+                   'end_date': '2027-02-14'},
+            request_only=True,
+        )],
+        responses={
+            201: BookingSerializer,
+            400: validation_error({'end_date': ['End date must be after the start date.']}),
+            401: ERR_UNAUTHORIZED,
+            403: ERR_FORBIDDEN,
+            409: ERR_CONFLICT,
+        },
+    ),
+)
 class BookingListCreateView(ListCreateAPIView):
     """GET bookings/ — мои брони (?state=); POST bookings/ — создать бронь. Только арендатор."""
 
@@ -55,6 +114,19 @@ class BookingListCreateView(ListCreateAPIView):
                         status=status.HTTP_201_CREATED)
 
 
+@extend_schema_view(patch=extend_schema(
+    tags=[TAG_BOOKINGS],
+    summary='Cancel my booking',
+    description=(
+        'The tenant cancels their own booking. Only pending or confirmed bookings can be cancelled, '
+        'and not later than a configured number of days before check-in (default 1 day). '
+        'Requires the **tenant** role. No request body.'
+    ),
+    parameters=[BOOKING_ID],
+    request=None,
+    responses={200: BookingSerializer, 401: ERR_UNAUTHORIZED, 403: ERR_FORBIDDEN, 404: ERR_NOT_FOUND,
+               409: ERR_CONFLICT},
+))
 class BookingCancelView(GenericAPIView):
     """PATCH bookings/<id>/cancel/ — арендатор отменяет свою бронь."""
 
@@ -70,6 +142,16 @@ class BookingCancelView(GenericAPIView):
 
 # ------------------------------------------------------ арендатор и владелец
 
+@extend_schema_view(get=extend_schema(
+    tags=[TAG_BOOKINGS],
+    summary='Get a booking',
+    description=(
+        'One booking. It is visible only to its tenant and to the owner of the booked listing; '
+        'everyone else gets 404.'
+    ),
+    parameters=[BOOKING_ID],
+    responses={200: BookingSerializer, 401: ERR_UNAUTHORIZED, 404: ERR_NOT_FOUND},
+))
 class BookingDetailView(RetrieveAPIView):
     """GET bookings/<id>/ — бронь видят только арендатор и владелец объявления."""
 
@@ -84,6 +166,23 @@ class BookingDetailView(RetrieveAPIView):
 
 # ----------------------------------------------------------------- владелец
 
+@extend_schema_view(get=extend_schema(
+    tags=[TAG_BOOKINGS],
+    summary='List booking requests for my listings',
+    description=(
+        'Bookings made on listings owned by the current landlord, newest first. Filter with `status`. '
+        'Requires the **landlord** permission to manage bookings. Paginated.'
+    ),
+    parameters=[OpenApiParameter(
+        'status', OpenApiTypes.STR, enum=BookingStatus.values,
+        description='Only bookings with this status.')],
+    responses={
+        200: BookingSerializer,
+        400: validation_error({'status': ['"foo" is not a valid choice.']}),
+        401: ERR_UNAUTHORIZED,
+        403: ERR_FORBIDDEN,
+    },
+))
 class BookingRequestsView(ListAPIView):
     """GET bookings/requests/ — заявки на мои объявления (?status=). Только арендодатель."""
 
@@ -100,6 +199,20 @@ class BookingRequestsView(ListAPIView):
         return queryset.order_by('-created_at', '-id')
 
 
+@extend_schema_view(patch=extend_schema(
+    tags=[TAG_BOOKINGS],
+    summary='Confirm a booking request',
+    description=(
+        'The landlord confirms a pending request for one of their listings. The dates become '
+        'taken, and other pending requests with overlapping dates are rejected automatically. '
+        'Fails with 409 if the request is not pending, has expired, or the dates are already taken. '
+        'No request body.'
+    ),
+    parameters=[BOOKING_ID],
+    request=None,
+    responses={200: BookingSerializer, 401: ERR_UNAUTHORIZED, 403: ERR_FORBIDDEN, 404: ERR_NOT_FOUND,
+               409: ERR_CONFLICT},
+))
 class BookingConfirmView(GenericAPIView):
     """PATCH bookings/<id>/confirm/ — владелец подтверждает заявку.
 
@@ -117,6 +230,18 @@ class BookingConfirmView(GenericAPIView):
         return Response(BookingSerializer(booking_queryset().get(pk=pk)).data)
 
 
+@extend_schema_view(patch=extend_schema(
+    tags=[TAG_BOOKINGS],
+    summary='Reject a booking request',
+    description=(
+        'The landlord rejects a pending request for one of their listings. '
+        'Fails with 409 if the booking is not pending. No request body.'
+    ),
+    parameters=[BOOKING_ID],
+    request=None,
+    responses={200: BookingSerializer, 401: ERR_UNAUTHORIZED, 403: ERR_FORBIDDEN, 404: ERR_NOT_FOUND,
+               409: ERR_CONFLICT},
+))
 class BookingRejectView(GenericAPIView):
     """PATCH bookings/<id>/reject/ — владелец отклоняет заявку."""
 

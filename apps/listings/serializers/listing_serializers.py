@@ -15,6 +15,11 @@ class OwnerSerializer(serializers.ModelSerializer):
         model = User
         fields = ('id', 'first_name', 'last_name')
         read_only_fields = fields
+        extra_kwargs = {
+            'id': {'help_text': 'User ID (UUID).'},
+            'first_name': {'help_text': 'First name.'},
+            'last_name': {'help_text': 'Last name.'},
+        }
 
 
 class ListingSerializer(serializers.ModelSerializer):
@@ -25,10 +30,13 @@ class ListingSerializer(serializers.ModelSerializer):
     queryset во view обязан быть с .with_stats(), иначе поля пропадут из ответа.
     """
 
-    owner = OwnerSerializer(read_only=True)
-    views_count = serializers.IntegerField(read_only=True)
-    reviews_count = serializers.IntegerField(read_only=True)
-    avg_rating = serializers.FloatField(read_only=True, allow_null=True)  # null, пока нет отзывов
+    owner = OwnerSerializer(read_only=True, help_text='The landlord who published the listing.')
+    views_count = serializers.IntegerField(read_only=True, help_text='Number of different users who viewed the listing.')
+    reviews_count = serializers.IntegerField(read_only=True, help_text='Number of reviews.')
+    avg_rating = serializers.FloatField(
+        read_only=True, allow_null=True,  # null, пока нет отзывов
+        help_text='Average rating from 1 to 5, or null if there are no reviews yet.',
+    )
 
     class Meta:
         model = Listing
@@ -39,6 +47,20 @@ class ListingSerializer(serializers.ModelSerializer):
             'created_at', 'updated_at',
         )
         read_only_fields = fields
+        extra_kwargs = {
+            'id': {'help_text': 'Listing ID (UUID).'},
+            'title': {'help_text': 'Short title.'},
+            'description': {'help_text': 'Full description.'},
+            'city': {'help_text': 'City.'},
+            'district': {'help_text': 'District (may be empty).'},
+            'address': {'help_text': 'Street address.'},
+            'price': {'help_text': 'Price per night.'},
+            'rooms': {'help_text': 'Number of rooms.'},
+            'housing_type': {'help_text': 'Type of housing.'},
+            'is_active': {'help_text': 'Whether the listing is visible to everyone. Inactive listings are visible only to the owner.'},
+            'created_at': {'help_text': 'Creation time.'},
+            'updated_at': {'help_text': 'Last change time.'},
+        }
 
 
 class ListingWriteSerializer(serializers.ModelSerializer):
@@ -58,6 +80,17 @@ class ListingWriteSerializer(serializers.ModelSerializer):
             'price', 'rooms', 'housing_type', 'is_active',
         )
         # district в модели blank=True, поэтому ModelSerializer сам делает его необязательным.
+        extra_kwargs = {
+            'title': {'help_text': 'Short title, at least 5 characters.'},
+            'description': {'help_text': 'Full description, at least 20 characters.'},
+            'city': {'help_text': 'City.'},
+            'district': {'help_text': 'District (optional).'},
+            'address': {'help_text': 'Street address.'},
+            'price': {'help_text': 'Price per night, at least 1.'},
+            'rooms': {'help_text': 'Number of rooms, from 1 to 50.'},
+            'housing_type': {'help_text': 'Type of housing.'},
+            'is_active': {'help_text': 'Whether the listing is visible to everyone.'},
+        }
 
     # owner здесь не принимаем никогда: его проставит view из токена
     # (serializer.save(owner=request.user)). Иначе арендодатель мог бы создать
@@ -72,4 +105,6 @@ class ListingToggleStatusSerializer(serializers.Serializer):
     не включит объявление обратно, а повтор «переключить» — включил бы.
     """
 
-    is_active = serializers.BooleanField(required=False)
+    is_active = serializers.BooleanField(
+        required=False, help_text='Target value. If omitted, the current value is inverted.',
+    )

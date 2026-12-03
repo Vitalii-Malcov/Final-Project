@@ -15,22 +15,41 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = ('id', 'first_name', 'last_name', 'email', 'phone', 'roles', 'date_joined')
         read_only_fields = fields  # этим сериализатором только отдаём данные
+        # help_text: nur Beschreibung für die OpenAPI-Dokumentation, ändert kein Verhalten.
+        extra_kwargs = {
+            'id': {'help_text': 'User ID (UUID).'},
+            'first_name': {'help_text': 'First name.'},
+            'last_name': {'help_text': 'Last name.'},
+            'email': {'help_text': 'Email address. Unique and stored in lower case.'},
+            'phone': {'help_text': 'Phone number (optional).'},
+            'date_joined': {'help_text': 'Registration date and time.'},
+        }
 
     # roles — свойство модели (список имён групп-ролей). Явное поле нужно, потому что
     # ModelSerializer сам такое свойство не подхватит.
-    roles = serializers.ListField(child=serializers.CharField(), read_only=True)
+    roles = serializers.ListField(
+        child=serializers.CharField(), read_only=True,
+        help_text='Roles of the user: `tenant` and/or `landlord`.',
+    )
 
 
 class RegisterSerializer(serializers.ModelSerializer):
     # write_only: пароль принимаем, но никогда не возвращаем в ответе.
-    password = serializers.CharField(write_only=True, style={'input_type': 'password'})
-    re_password = serializers.CharField(write_only=True, style={'input_type': 'password'})
+    password = serializers.CharField(
+        write_only=True, style={'input_type': 'password'},
+        help_text='Password. Must pass the Django password validators.',
+    )
+    re_password = serializers.CharField(
+        write_only=True, style={'input_type': 'password'},
+        help_text='Repeat the password. Must be equal to `password`.',
+    )
 
     # Список ролей: по умолчанию только арендатор; можно обе. Пустой список — ошибка:
     # пользователь без ролей ничего не сможет сделать. Лишнее/неизвестное имя -> 400.
     roles = serializers.ListField(
         child=serializers.ChoiceField(choices=Role.choices),
         allow_empty=False, default=lambda: [Role.TENANT],  # callable: каждый раз новый список
+        help_text='Roles to create the account with. Defaults to `["tenant"]`.',
     )
 
     class Meta:
@@ -39,11 +58,13 @@ class RegisterSerializer(serializers.ModelSerializer):
                   'password', 're_password')
         read_only_fields = ('id',)
         extra_kwargs = {
-            'first_name': {'required': True, 'allow_blank': False},
-            'last_name': {'required': True, 'allow_blank': False},
+            'id': {'help_text': 'User ID (UUID).'},
+            'first_name': {'required': True, 'allow_blank': False, 'help_text': 'First name.'},
+            'last_name': {'required': True, 'allow_blank': False, 'help_text': 'Last name.'},
+            'phone': {'help_text': 'Phone number (optional).'},
             # Стандартный UniqueValidator чувствителен к регистру и сработал бы
             # до нашего lower(); уникальность проверяем сами в validate_email.
-            'email': {'validators': []},
+            'email': {'validators': [], 'help_text': 'Email address. Unique, case-insensitive.'},
         }
 
     def validate_email(self, value):
@@ -103,8 +124,8 @@ class LoginSerializer(TokenObtainPairSerializer):
 
 
 class LogoutSerializer(serializers.Serializer):
-    refresh = serializers.CharField()
+    refresh = serializers.CharField(help_text='The refresh token to blacklist.')
 
 
 class AddRoleSerializer(serializers.Serializer):
-    role = serializers.ChoiceField(choices=Role.choices)
+    role = serializers.ChoiceField(choices=Role.choices, help_text='Role to add: `tenant` or `landlord`.')
