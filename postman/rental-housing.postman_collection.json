@@ -7375,7 +7375,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('429 wird von Nginx erzeugt (login 5/min), nicht von Django: lokal nicht prüfbar', () => pm.expect([200, 429]).to.include(pm.response.code));"
+                  "pm.test('429 wird von Nginx erzeugt (login 5/min, register 10/min, refresh 30/min), nicht von Django: lokal nicht prüfbar', () => pm.expect([200, 429]).to.include(pm.response.code));"
                 ]
               }
             }
