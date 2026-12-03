@@ -4,8 +4,8 @@ import django.db.models.deletion
 
 
 def link_bookings(apps, schema_editor):
-    """Каждому старому отзыву без брони находим подтверждённую бронь этого автора
-    на этом объявлении, к которой отзыва ещё нет."""
+    """For every old review without a booking we find a confirmed booking of this author
+    on this listing that does not have a review yet."""
     Review = apps.get_model('reviews', 'Review')
     Booking = apps.get_model('bookings', 'Booking')
     orphans = []
@@ -24,12 +24,12 @@ def link_bookings(apps, schema_editor):
             review.booking = booking
             review.save(update_fields=['booking'])
     if orphans:
-        # Данные не удаляем молча: отзыв без проживания нужно разобрать вручную.
+        # We do not delete data silently: a review without a stay has to be sorted out manually.
         raise RuntimeError(f'Reviews without a completed booking, fix them manually: {", ".join(orphans)}')
 
 
 def restore_listing_author(apps, schema_editor):
-    """Откат: снова заполняем listing и author из брони."""
+    """Rollback: fill listing and author from the booking again."""
     Review = apps.get_model('reviews', 'Review')
     for review in Review.objects.select_related('booking'):
         review.listing_id = review.booking.listing_id
@@ -38,11 +38,11 @@ def restore_listing_author(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    """Отзыв: listing + author + необязательная booking -> только обязательная booking.
+    """Review: listing + author + optional booking -> only a required booking.
 
-    Автор и объявление берутся из брони (booking.tenant, booking.listing), поэтому
-    дублирующие поля удаляются. Порядок операций подобран так, чтобы миграцию можно
-    было и откатить: перед удалением поля делаются необязательными.
+    The author and the listing are taken from the booking (booking.tenant, booking.listing), so
+    the duplicate fields are removed. The order of operations is chosen so that the migration can
+    also be rolled back: before a field is removed, it is made optional.
     """
 
     dependencies = [
@@ -53,7 +53,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        # Уникальность «один отзыв на объявление от автора» заменяет UNIQUE на booking (OneToOne).
+        # The uniqueness "one review per listing from an author" is replaced by UNIQUE on booking (OneToOne).
         migrations.RemoveConstraint(model_name='review', name='unique_review_per_listing_author'),
         migrations.AlterField(
             model_name='review', name='listing',

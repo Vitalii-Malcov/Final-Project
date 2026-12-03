@@ -5,20 +5,20 @@ from apps.core.models import UUIDv7Model
 
 
 class ListingView(UUIDv7Model):
-    """Просмотр объявления авторизованным пользователем: одна строка = один просмотр.
+    """A view of a listing by an authenticated user: one row = one view.
 
-    Каждый просмотр хранится как история; популярность считает РАЗНЫХ людей
-    (см. ListingQuerySet.with_stats), поэтому повторные просмотры одного человека
-    её не накручивают.
+    Every view is stored as history; popularity counts DIFFERENT people
+    (see ListingQuerySet.with_stats), so repeated views by one person
+    do not inflate it.
 
-    Храним события, а не счётчик views += 1: так видно, кто и когда смотрел,
-    а «популярность» считается агрегатом. Счётчик в самом Listing при
-    параллельных запросах терял бы просмотры.
+    We store events, not a counter views += 1: this way you can see who looked and when,
+    and "popularity" is computed as an aggregate. A counter in Listing itself would
+    lose views under parallel requests.
     """
 
     listing = models.ForeignKey('listings.Listing', on_delete=models.CASCADE, related_name='views')
-    # Аноним тоже может смотреть -> null. SET_NULL: при удалении пользователя
-    # просмотр остаётся в статистике, просто без автора.
+    # An anonymous user may also view -> null. SET_NULL: when the user is deleted
+    # the view stays in the statistics, just without an author.
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
         null=True, blank=True, related_name='listing_views',

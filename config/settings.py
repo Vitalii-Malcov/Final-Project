@@ -6,15 +6,15 @@ from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# django-environ читает переменные из .env и приводит типы (bool, list, int).
-# Секреты и пароли живут только в .env, в git попадает лишь .env.example.
+# django-environ reads variables from .env and converts the types (bool, list, int).
+# Secrets and passwords live only in .env, only .env.example goes to git.
 env = environ.Env()
 environ.Env.read_env(BASE_DIR / '.env')
 
 SECRET_KEY = env('SECRET_KEY')
-DEBUG = env.bool('DEBUG', default=False)  # безопасный дефолт: на сервере забыли -> выключено
+DEBUG = env.bool('DEBUG', default=False)  # safe default: forgotten on the server -> off
 ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=[])
-# Для Django 4+ при HTTPS/доменах нужен список доверенных origin (используем на AWS).
+# For Django 4+ with HTTPS/domains a list of trusted origins is needed (used on AWS).
 CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS', default=[])
 
 INSTALLED_APPS = [
@@ -24,12 +24,12 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    # Сторонние
+    # Third-party
     'rest_framework',
     'drf_spectacular',          # OpenAPI-Schema und Swagger UI / ReDoc
     'drf_spectacular_sidecar',  # Swagger UI / ReDoc lokal ausliefern (kein CDN, funktioniert hinter HTTPS)
-    'rest_framework_simplejwt.token_blacklist',  # таблицы для чёрного списка refresh-токенов (logout)
-    # Наши приложения (полный путь, т.к. лежат в пакете apps/)
+    'rest_framework_simplejwt.token_blacklist',  # tables for the refresh token blacklist (logout)
+    # Our apps (full path, because they live in the apps/ package)
     'apps.core',
     'apps.users',
     'apps.listings',
@@ -39,7 +39,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
-    # WhiteNoise раздаёт статику (админка) из gunicorn без nginx; обязан идти сразу после Security.
+    # WhiteNoise serves static files (admin) from gunicorn without nginx; it must come right after Security.
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -47,7 +47,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    # Наш JWT-страж — последним: к этому моменту остальные middleware уже отработали.
+    # Our JWT guard comes last: by this time the other middleware has already run.
     'apps.core.middleware.JWTProtectedRoutesMiddleware',
 ]
 
@@ -70,8 +70,8 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 
-# --- База данных -------------------------------------------------------------
-# MYSQL=True -> основная MySQL (требование задания), False -> SQLite для быстрых проверок.
+# --- Database -------------------------------------------------------------
+# MYSQL=True -> main MySQL (a requirement of the assignment), False -> SQLite for quick checks.
 if env.bool('MYSQL', default=True):
     DATABASES = {
         'default': {
@@ -82,8 +82,8 @@ if env.bool('MYSQL', default=True):
             'HOST': env('MYSQL_HOST', default='127.0.0.1'),
             'PORT': env('MYSQL_PORT', default='3306'),
             'OPTIONS': {
-                'charset': 'utf8mb4',  # полноценный UTF-8 (кириллица, эмодзи в отзывах)
-                'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",  # ошибка вместо тихого обрезания данных
+                'charset': 'utf8mb4',  # full UTF-8 (Cyrillic, emoji in reviews)
+                'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",  # an error instead of silently truncating data
             },
         }
     }
@@ -103,7 +103,7 @@ else:
         }
     }
 
-# Своя модель пользователя. Указывать ДО первого migrate: потом сменить без боли нельзя.
+# Custom user model. Set it BEFORE the first migrate: it cannot be changed painlessly afterwards.
 AUTH_USER_MODEL = 'users.User'
 
 AUTH_PASSWORD_VALIDATORS = [
@@ -113,29 +113,29 @@ AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
 
-# --- Язык и время ------------------------------------------------------------
+# --- Language and time ------------------------------------------------------------
 LANGUAGE_CODE = 'en-us'
-TIME_ZONE = 'Europe/Berlin'  # объявления по Германии; "сегодня" для броней считается по Берлину
+TIME_ZONE = 'Europe/Berlin'  # listings are for Germany; "today" for bookings is computed in Berlin time
 USE_I18N = True
-USE_TZ = True  # в БД время хранится в UTC, наружу отдаётся с часовым поясом
+USE_TZ = True  # the DB stores time in UTC, the API returns it with a time zone
 
-# --- Статика -----------------------------------------------------------------
+# --- Static files -----------------------------------------------------------
 STATIC_URL = 'static/'
-STATIC_ROOT = BASE_DIR / 'staticfiles'  # сюда collectstatic собирает файлы в Docker
+STATIC_ROOT = BASE_DIR / 'staticfiles'  # collectstatic gathers the files here in Docker
 
-DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'  # для служебных таблиц (blacklist и т.п.)
+DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'  # for service tables (blacklist etc.)
 
-# --- DRF и JWT ---------------------------------------------------------------
+# --- DRF and JWT ---------------------------------------------------------------
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ],
-    # По умолчанию всё закрыто; публичные эндпоинты явно открываем через AllowAny.
+    # By default everything is closed; public endpoints are opened explicitly through AllowAny.
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
     ],
     'DEFAULT_PAGINATION_CLASS': 'apps.core.pagination.DefaultPagination',
-    # Только JSON: браузерный интерфейс DRF не нужен, тестируем через Postman.
+    # JSON only: the DRF browsable interface is not needed, we test through Postman.
     'DEFAULT_RENDERER_CLASSES': [
         'rest_framework.renderers.JSONRenderer',
     ],
@@ -200,14 +200,14 @@ SPECTACULAR_SETTINGS = {
 }
 
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),   # короткий: украденный токен быстро протухнет
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),   # short: a stolen token expires quickly
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
-    'ROTATE_REFRESH_TOKENS': True,        # каждый refresh выдаёт новый refresh-токен
-    'BLACKLIST_AFTER_ROTATION': True,     # а старый сразу попадает в чёрный список
+    'ROTATE_REFRESH_TOKENS': True,        # every refresh issues a new refresh token
+    'BLACKLIST_AFTER_ROTATION': True,     # and the old one immediately goes to the blacklist
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
 
-# Срок отмены брони: не позже чем за N дней до заезда.
+# Cancellation deadline: no later than N days before check-in.
 BOOKING_CANCELLATION_DEADLINE_DAYS = env.int('BOOKING_CANCELLATION_DEADLINE_DAYS', default=1)
 
 # --- Produktion: HTTPS hinter Nginx (AWS EC2) --------------------------------

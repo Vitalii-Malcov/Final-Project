@@ -2,6 +2,6 @@ from django.apps import AppConfig
 
 
 class ReviewsConfig(AppConfig):
-    # Полный путь: приложение лежит внутри пакета apps/, поэтому не просто 'reviews'.
-    # Без этого Django не найдёт модуль и выдаст ModuleNotFoundError.
+    # Full path: the app lives inside the apps/ package, so not just 'reviews'.
+    # Without it Django cannot find the module and raises ModuleNotFoundError.
     name = 'apps.reviews'

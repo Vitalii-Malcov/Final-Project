@@ -32,20 +32,20 @@ from apps.listings.serializers import (
     },
 ))
 class PopularSearchesView(APIView):
-    """GET listings/searches/popular/?limit=10 — самые частые поисковые слова."""
+    """GET listings/searches/popular/?limit=10 — the most frequent search words."""
 
-    permission_classes = [AllowAny]  # публично
+    permission_classes = [AllowAny]  # public
 
     def get(self, request):
         params = PopularLimitSerializer(data=request.query_params)
         params.is_valid(raise_exception=True)
 
         # SELECT keyword, COUNT(DISTINCT user_id) FROM search_history GROUP BY keyword ORDER BY count DESC.
-        # Считаем РАЗНЫХ пользователей, а не строки: иначе один человек повторным поиском
-        # поднимает слово в топ. Анонимные запросы (user=NULL) в популярность не входят.
-        # values('keyword') ДО annotate() задаёт GROUP BY. order_by() обязателен: у модели есть
-        # ordering = ['-created_at'], и без явной сортировки created_at попал бы в GROUP BY,
-        # группы разъехались бы по каждой строке и счётчики всегда были бы равны 1.
+        # We count DIFFERENT users, not rows: otherwise one person raises a word to the top
+        # by repeating a search. Anonymous queries (user=NULL) do not count towards popularity.
+        # values('keyword') BEFORE annotate() defines the GROUP BY. order_by() is mandatory: the model has
+        # ordering = ['-created_at'], and without an explicit ordering created_at would end up in GROUP BY,
+        # the groups would split into every row and the counters would always be 1.
         queryset = (
             SearchQuery.objects.filter(user__isnull=False)
             .values('keyword')
@@ -62,7 +62,7 @@ class PopularSearchesView(APIView):
     responses={200: SearchQuerySerializer, 401: ERR_UNAUTHORIZED},
 ))
 class MySearchesView(ListAPIView):
-    """GET listings/searches/my/ — история поиска текущего пользователя (новые первыми)."""
+    """GET listings/searches/my/ — the current user's search history (newest first)."""
 
     permission_classes = [IsAuthenticated]
     serializer_class = SearchQuerySerializer

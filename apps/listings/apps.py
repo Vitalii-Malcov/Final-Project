@@ -2,6 +2,6 @@ from django.apps import AppConfig
 
 
 class ListingsConfig(AppConfig):
-    # Полный путь: приложение лежит внутри пакета apps/, поэтому не просто 'listings'.
-    # Без этого Django не найдёт модуль и выдаст ModuleNotFoundError.
+    # Full path: the app lives inside the apps/ package, so not just 'listings'.
+    # Without it Django cannot find the module and raises ModuleNotFoundError.
     name = 'apps.listings'

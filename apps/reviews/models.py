@@ -8,19 +8,19 @@ from apps.core.models import TimeStampedModel, UUIDv7Model
 
 
 class Review(UUIDv7Model, TimeStampedModel):
-    """Отзыв и оценка арендатора о проживании.
+    """A tenant's review and rating of a stay.
 
-    Отзыв привязан к БРОНИ, а не к паре «объявление + автор». В брони уже есть и
-    объявление (booking.listing), и тот, кто жил (booking.tenant). Отдельные поля
-    listing и author дублировали бы эти данные, и БД позволила бы им разойтись:
-    отзыв «от имени» человека, который в этой брони не жил, или на другое жильё.
-    Теперь автор отзыва — всегда арендатор брони, по-другому записать нельзя.
+    The review is tied to a BOOKING, not to the pair "listing + author". The booking already has both
+    the listing (booking.listing) and the person who stayed (booking.tenant). Separate fields
+    listing and author would duplicate this data, and the DB would let them drift apart:
+    a review "on behalf of" a person who did not stay in this booking, or about another home.
+    Now the review author is always the booking's tenant, it cannot be written any other way.
     """
 
-    # OneToOne: одна бронь (одно проживание) = максимум один отзыв, это держит
-    # UNIQUE-индекс в БД. PROTECT: пока у брони есть отзыв, бронь не удалить;
-    # а брони, в свою очередь, защищены от удаления объявления и пользователя,
-    # так что отзывы не пропадут каскадом ни при каком удалении.
+    # OneToOne: one booking (one stay) = at most one review, which is held
+    # by a UNIQUE index in the DB. PROTECT: while a booking has a review, the booking cannot be deleted;
+    # and bookings, in turn, are protected from deletion of the listing and the user,
+    # so reviews will not disappear by cascade under any deletion.
     booking = models.OneToOneField('bookings.Booking', on_delete=models.PROTECT, related_name='review')
     rating = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(5)])
     comment = models.TextField(validators=[MaxLengthValidator(2000)])
@@ -30,9 +30,9 @@ class Review(UUIDv7Model, TimeStampedModel):
         ordering = ['-created_at']
         constraints = [
             models.CheckConstraint(condition=Q(rating__gte=1, rating__lte=5), name='review_rating_1_5'),
-            # Текст отзыва обязателен (в модели нет blank=True) — держим это правило и в БД.
+            # The review text is required (the model has no blank=True): we keep this rule in the DB as well.
             models.CheckConstraint(condition=~Q(comment=''), name='review_comment_not_empty'),
-            # Предел длины текста отзыва (тот же, что в сериализаторе).
+            # Maximum length of the review text (the same as in the serializer).
             models.CheckConstraint(
                 condition=LessThanOrEqual(Length('comment'), 2000), name='review_comment_max_2000',
             ),
@@ -41,7 +41,7 @@ class Review(UUIDv7Model, TimeStampedModel):
     def __str__(self):
         return f'{self.booking_id}: {self.rating}/5'
 
-    # Автор и объявление не хранятся, а берутся из брони — единственный источник правды.
+    # The author and the listing are not stored but taken from the booking: the single source of truth.
     @property
     def author(self):
         return self.booking.tenant

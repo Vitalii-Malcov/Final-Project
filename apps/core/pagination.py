@@ -2,10 +2,10 @@ from rest_framework.pagination import PageNumberPagination
 
 
 class DefaultPagination(PageNumberPagination):
-    """Один класс пагинации на весь API: ?page=2&page_size=20.
+    """One pagination class for the whole API: ?page=2&page_size=20.
 
-    Без пагинации GET /listings/ при 100 000 объявлений вернул бы всё сразу:
-    медленно для сервера, БД и клиента. Максимум 100 защищает от ?page_size=10000000.
+    Without pagination GET /listings/ with 100,000 listings would return everything at once:
+    slow for the server, the DB and the client. The maximum of 100 protects against ?page_size=10000000.
     """
 
     page_size = 10

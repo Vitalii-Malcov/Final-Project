@@ -4,14 +4,14 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 API_PREFIX = '/api/v1/'
 
-# Публичные пути: без токена иначе никто не смог бы зарегистрироваться и войти.
+# Public paths: without them nobody could register or log in without a token.
 PUBLIC_PATHS = {
     'auth/register/',
     'auth/login/',
     'auth/refresh/',
 }
 
-# Приватные пути, закрытые даже для чтения (GET): это данные конкретного человека.
+# Private paths closed even for reading (GET): this is data of a specific person.
 PRIVATE_EXACT_PATHS = {
     'auth/me/',
     'auth/logout/',
@@ -20,34 +20,34 @@ PRIVATE_EXACT_PATHS = {
 }
 PRIVATE_PREFIXES = ('bookings/',)  # bookings/, bookings/<id>/, bookings/requests/ ...
 
-# Методы, которые ничего не меняют. Всё остальное (POST/PUT/PATCH/DELETE) меняет данные.
+# Methods that change nothing. Everything else (POST/PUT/PATCH/DELETE) changes data.
 SAFE_METHODS = {'GET', 'HEAD', 'OPTIONS'}
 
 
 class JWTProtectedRoutesMiddleware:
-    """Уровень 1 защиты: «есть ли вообще валидный токен».
+    """Protection level 1: "is there a valid token at all".
 
-    Работает ДО того, как запрос дойдёт до view, и отсекает анонимов у приватных
-    маршрутов и у любого изменяющего запроса. Кто именно может выполнить действие
-    (арендатор / арендодатель / владелец) решает уровень 2 — permission_classes в DRF.
-    Такое разделение — «вход в здание» (middleware) и «ключ от конкретной комнаты»
+    Works BEFORE the request reaches the view and cuts off anonymous users on private
+    routes and on any request that changes data. Who exactly may perform the action
+    (tenant / landlord / owner) is decided by level 2: permission_classes in DRF.
+    This split is "the entrance of the building" (middleware) and "the key to a specific room"
     (permissions).
     """
 
     def __init__(self, get_response):
-        # Django создаёт middleware один раз при старте и передаёт следующий
-        # обработчик в цепочке.
+        # Django creates the middleware once at startup and passes the next
+        # handler in the chain.
         self.get_response = get_response
         self.jwt_auth = JWTAuthentication()
 
     def __call__(self, request):
         if self._requires_token(request):
             try:
-                # Вернёт None, если заголовка Authorization нет; бросит исключение,
-                # если токен просрочен, подделан, это refresh вместо access
-                # или пользователь удалён/деактивирован.
+                # Returns None if there is no Authorization header; raises an exception
+                # if the token is expired, forged, is a refresh instead of an access token
+                # or the user is deleted/deactivated.
                 result = self.jwt_auth.authenticate(request)
-            except AuthenticationFailed:  # InvalidToken — его подкласс
+            except AuthenticationFailed:  # InvalidToken is its subclass
                 return self._unauthorized('Token is invalid or expired.')
 
             if result is None:
@@ -57,8 +57,8 @@ class JWTProtectedRoutesMiddleware:
 
     @staticmethod
     def _requires_token(request):
-        """Нужен ли для этого запроса токен."""
-        # Админка и всё, что не под /api/v1/, — не наша зона: у админки своя сессионная защита.
+        """Whether this request needs a token."""
+        # The admin and everything outside /api/v1/ is not our zone: the admin has its own session protection.
         if not request.path.startswith(API_PREFIX):
             return False
 
@@ -70,12 +70,12 @@ class JWTProtectedRoutesMiddleware:
         if relative in PRIVATE_EXACT_PATHS or relative.startswith(PRIVATE_PREFIXES):
             return True
 
-        # Любое изменение данных требует токен. Заодно это страховка: если
-        # забудем закрыть новый POST-маршрут, он всё равно не будет анонимным.
+        # Any data change requires a token. It is also a safety net: if
+        # we forget to close a new POST route, it still will not be anonymous.
         return request.method not in SAFE_METHODS
 
     @staticmethod
     def _unauthorized(message):
         response = JsonResponse({'detail': message}, status=401)
-        response['WWW-Authenticate'] = 'Bearer'  # по стандарту HTTP 401 сообщает схему авторизации
+        response['WWW-Authenticate'] = 'Bearer'  # by the HTTP standard a 401 announces the authorization scheme
         return response

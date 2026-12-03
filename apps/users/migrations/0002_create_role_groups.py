@@ -2,15 +2,15 @@ from django.apps import apps as global_apps
 from django.contrib.auth.management import create_permissions
 from django.db import migrations
 
-# Роль -> какие стандартные model permissions она даёт ('приложение.действие_модель').
-# Значения скопированы в миграцию намеренно: миграция должна навсегда оставаться
-# такой, какой её применили, даже если проект потом изменит свои константы.
+# Role -> which standard model permissions it gives ('app.action_model').
+# The values are copied into the migration on purpose: the migration must stay forever
+# as it was applied, even if the project later changes its constants.
 ROLE_PERMISSIONS = {
     'landlord': [
         'listings.add_listing',
         'listings.change_listing',
         'listings.delete_listing',
-        'bookings.change_booking',  # подтвердить / отклонить заявку
+        'bookings.change_booking',  # confirm / reject a request
     ],
     'tenant': [
         'bookings.add_booking',
@@ -20,23 +20,23 @@ ROLE_PERMISSIONS = {
 
 
 def ensure_permissions(apps):
-    """Создаёт model permissions для наших приложений ПРЯМО СЕЙЧАС.
+    """Creates model permissions for our apps RIGHT NOW.
 
-    Почему так. Обычно permissions создаёт сигнал post_migrate, но он срабатывает
-    ПОСЛЕ всех миграций. На чистой базе (Docker, тесты) в момент нашей миграции таблица
-    auth_permission для listings/bookings/reviews ещё пуста, и выдавать группам было бы нечего.
+    Why. Normally permissions are created by the post_migrate signal, but it fires
+    AFTER all migrations. On a clean database (Docker, tests) at the moment of our migration the table
+    auth_permission for listings/bookings/reviews is still empty, and there would be nothing to give to the groups.
 
-    Почему не post_migrate-обработчик вместо миграции: тогда группы появлялись бы
-    не при migrate-шаге, а «потом», и следующая миграция (перенос старых ролей в группы)
-    не нашла бы их. Миграция делает всё по порядку и детерминированно.
-    Повторного создания не будет: create_permissions пропускает уже существующие права,
-    поэтому штатный post_migrate после нас ничего не продублирует.
+    Why not a post_migrate handler instead of the migration: then the groups would appear
+    not at the migrate step but "later", and the next migration (moving old roles into groups)
+    would not find them. The migration does everything in order and deterministically.
+    There will be no repeated creation: create_permissions skips existing permissions,
+    so the regular post_migrate after us duplicates nothing.
     """
     for app_label in ('listings', 'bookings', 'reviews'):
         app_config = global_apps.get_app_config(app_label)
-        # В миграции у реального app_config может быть models_module=None (его
-        # выставляет загрузка models.py при штатном запуске); create_permissions без
-        # него сразу выходит. Временно ставим флаг и возвращаем обратно.
+        # In a migration the real app_config may have models_module=None (it
+        # is set by loading models.py during a regular start); create_permissions without
+        # it exits immediately. We set the flag temporarily and put it back.
         previous = app_config.models_module
         app_config.models_module = previous or True
         try:
@@ -69,7 +69,7 @@ class Migration(migrations.Migration):
         ('auth', '0012_alter_user_first_name_max_length'),
         ('contenttypes', '0002_remove_content_type_name'),
         ('users', '0001_initial'),
-        # Модели, чьи права мы выдаём, должны уже существовать в состоянии миграций.
+        # The models whose permissions we grant must already exist in the migration state.
         ('listings', '0002_initial'),
         ('bookings', '0003_initial'),
         ('reviews', '0002_initial'),

@@ -1,9 +1,9 @@
-"""Сервисный слой броней: действия над бронью и их блокировки.
+"""Booking service layer: actions on a booking and their locks.
 
-Правила одной брони (даты, пересечения) описаны в Booking.clean(), переходы статусов
-в ALLOWED_TRANSITIONS. Здесь они собираются в действия: каждая функция работает в
-одной транзакции и берёт блокировки, чтобы параллельные запросы не обошли проверки.
-Views только разбирают запрос и проверяют права, всю логику вызывают отсюда.
+The rules of a single booking (dates, overlaps) are described in Booking.clean(), the status transitions
+in ALLOWED_TRANSITIONS. Here they are assembled into actions: each function runs in
+one transaction and takes locks, so that parallel requests cannot bypass the checks.
+Views only parse the request and check permissions, and call all the logic from here.
 """
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
@@ -17,15 +17,15 @@ from apps.listings.models import Listing
 
 
 class BookingConflict(APIException):
-    """409 Conflict: запрос корректен, но противоречит ТЕКУЩЕМУ состоянию данных.
+    """409 Conflict: the request is valid but contradicts the CURRENT state of the data.
 
-    Отличие от 400: при 400 клиент прислал неверные данные (даты в прошлом). При 409
-    данные верные, но сейчас действие невозможно (даты заняты, бронь уже
-    подтверждена, срок отмены прошёл). Позже, в другом состоянии, тот же запрос
-    мог бы пройти.
+    Difference from 400: with 400 the client sent invalid data (dates in the past). With 409
+    the data is valid, but the action is impossible right now (dates are taken, the booking is already
+    confirmed, the cancellation deadline has passed). Later, in another state, the same request
+    could succeed.
 
-    Исключение, брошенное внутри `with transaction.atomic()`, ОТКАТЫВАЕТ транзакцию
-    целиком, так что частично применённых изменений не останется.
+    An exception raised inside `with transaction.atomic()` ROLLS BACK the whole
+    transaction, so no partially applied changes remain.
     """
 
     status_code = status.HTTP_409_CONFLICT
@@ -34,24 +34,24 @@ class BookingConflict(APIException):
 
 
 def lock_listing(listing_id):
-    """Берёт блокировку на строку объявления до конца текущей транзакции.
+    """Takes a lock on the listing row until the end of the current transaction.
 
-    SELECT ... FOR UPDATE: пока транзакция не завершилась, любая другая транзакция,
-    которая тоже пытается заблокировать эту же строку, ЖДЁТ. Это превращает
-    «проверить пересечения -> записать» из двух шагов, между которыми может вклиниться
-    параллельный запрос, в один неделимый шаг.
+    SELECT ... FOR UPDATE: until the transaction finishes, any other transaction
+    that also tries to lock this same row WAITS. This turns
+    "check overlaps -> write" from two steps, between which a parallel request can wedge in,
+    into one indivisible step.
 
-    Блокируем именно объявление, а не брони: пересечения ищутся среди всех броней
-    объявления, включая ещё не существующие. Заблокировать то, чего нет, нельзя,
-    а строка объявления есть всегда и служит «замком» для всех его броней.
-    Работает ТОЛЬКО внутри transaction.atomic(): вне транзакции блокировка
-    снимается сразу после запроса, и смысла в ней нет.
+    We lock the listing, not the bookings: overlaps are searched among all bookings
+    of the listing, including those that do not exist yet. You cannot lock what does not exist,
+    but the listing row always exists and serves as a "lock" for all its bookings.
+    Works ONLY inside transaction.atomic(): outside a transaction the lock
+    is released right after the query, and it is pointless.
     """
     return Listing.objects.select_for_update().get(pk=listing_id)
 
 
 def _has_dates_taken(exc):
-    """Есть ли среди ошибок clean() «даты заняты» (это 409, а не 400)."""
+    """Whether the clean() errors include "dates are taken" (that is 409, not 400)."""
     return any(
         error.code == DATES_TAKEN_CODE
         for errors in exc.error_dict.values() for error in errors
@@ -64,11 +64,11 @@ def _check_transition(booking, new_status, message):
 
 
 def create_booking(tenant, validated_data):
-    """Создаёт заявку на бронь (pending) от имени арендатора."""
+    """Creates a booking request (pending) on behalf of the tenant."""
     with transaction.atomic():
-        # Замок на объявление: создание и подтверждение броней этого объявления
-        # выстраиваются в очередь, а не выполняются одновременно. Объявление
-        # перечитываем уже под замком: цена и активность могли измениться.
+        # Lock on the listing: creating and confirming bookings of this listing
+        # are queued up instead of running at the same time. The listing is
+        # re-read under the lock: price and activity may have changed.
         listing = lock_listing(validated_data['listing'].pk)
 
         booking = Booking(
@@ -76,23 +76,23 @@ def create_booking(tenant, validated_data):
             tenant=tenant,
             start_date=validated_data['start_date'],
             end_date=validated_data['end_date'],
-            # Цена за ночь ФИКСИРУЕТСЯ сейчас (копия listing.price). Если арендодатель потом
-            # поднимет цену объявления, договорённая цена брони не изменится.
-            # total_price отдельно не сохраняем: его вычисляет свойство модели.
+            # The price per night is FIXED now (a copy of listing.price). If the landlord later
+            # raises the listing price, the agreed booking price does not change.
+            # total_price is not stored separately: it is computed by a model property.
             price_per_night=listing.price,
         )
         try:
             booking.full_clean()
         except DjangoValidationError as exc:
-            # Даты заняты подтверждённой бронью: данные верные, но состояние не позволяет -> 409.
+            # Dates are taken by a confirmed booking: the data is valid, but the state does not allow it -> 409.
             if hasattr(exc, 'error_dict') and _has_dates_taken(exc) and len(exc.error_dict) == 1:
                 raise BookingConflict('The listing is already booked for these dates.')
-            # Остальное — неверные данные (например, объявление скрыли за миг до записи) -> 400.
+            # Anything else is invalid data (e.g. the listing was hidden a moment before the write) -> 400.
             raise serializers.ValidationError(exc.message_dict)
 
-        # Пересечение с СОБСТВЕННОЙ заявкой того же арендатора: две заявки на одни
-        # и те же даты от одного человека — это ошибка или двойной клик.
-        # (pending чужих не мешает: это лишь заявки, выберет арендодатель.)
+        # Overlap with the same tenant's OWN request: two requests for the same
+        # dates from one person are a mistake or a double click.
+        # (Other people's pending requests do not interfere: they are only requests, the landlord will choose.)
         if Booking.objects.filter(listing=listing, tenant=tenant, status=BookingStatus.PENDING) \
                 .overlapping(booking.start_date, booking.end_date).exists():
             raise BookingConflict('You already have a pending request for overlapping dates.')
@@ -102,20 +102,20 @@ def create_booking(tenant, validated_data):
 
 
 def confirm_booking(booking_id, landlord):
-    """Владелец подтверждает заявку; пересекающиеся pending отклоняются автоматически."""
+    """The owner confirms a request; overlapping pending requests are rejected automatically."""
     with transaction.atomic():
-        # ШАГ 1. Замок на объявление. Два параллельных confirm по одному объявлению
-        # идут строго друг за другом. Без замка оба прочли бы «подтверждённых
-        # пересечений нет», оба записали бы confirmed, и даты оказались бы заняты
-        # двумя бронями сразу. Порядок блокировок всегда «объявление -> бронь»,
-        # так транзакции не могут заблокировать друг друга навечно (deadlock).
+        # STEP 1. Lock on the listing. Two parallel confirms for one listing
+        # run strictly one after the other. Without the lock both would read "there are no
+        # confirmed overlaps", both would write confirmed, and the dates would be taken
+        # by two bookings at once. The lock order is always "listing -> booking",
+        # so transactions cannot block each other forever (deadlock).
         listing_id = Booking.objects.values_list('listing_id', flat=True).get(
             pk=booking_id, listing__owner=landlord,
         )
         lock_listing(listing_id)
 
-        # ШАГ 2. Перечитываем бронь УЖЕ под замком: пока мы ждали, соседний confirm
-        # мог отклонить именно эту заявку, и статус из первого чтения устарел.
+        # STEP 2. Re-read the booking ALREADY under the lock: while we waited, a neighbouring confirm
+        # may have rejected exactly this request, and the status from the first read is stale.
         booking = Booking.objects.select_for_update().get(pk=booking_id)
 
         _check_transition(
@@ -125,8 +125,8 @@ def confirm_booking(booking_id, landlord):
         if booking.is_expired:
             raise BookingConflict('Booking request has expired.')
 
-        # ШАГ 3. Подтверждаем, но сначала проверяем правила брони уже в новом статусе:
-        # конфликт с другой подтверждённой бронью -> 409.
+        # STEP 3. Confirm, but first check the booking rules in the new status:
+        # conflict with another confirmed booking -> 409.
         booking.status = BookingStatus.CONFIRMED
         try:
             booking.full_clean()
@@ -134,12 +134,12 @@ def confirm_booking(booking_id, landlord):
             if hasattr(exc, 'error_dict') and _has_dates_taken(exc):
                 raise BookingConflict('These dates are already taken by another confirmed booking.')
             raise BookingConflict(' '.join(exc.messages))
-        booking.save(update_fields=['status', 'updated_at'])  # без updated_at дата изменения не обновится
+        booking.save(update_fields=['status', 'updated_at'])  # without updated_at the modification date is not updated
 
-        # ШАГ 4. Все остальные pending с пересекающимися датами отклоняем автоматически:
-        # они больше не могут быть подтверждены, и арендаторам незачем ждать вечно.
-        # update() — один UPDATE для всех строк сразу. Он НЕ вызывает save(), поэтому
-        # auto_now не срабатывает, и updated_at выставляем вручную.
+        # STEP 4. All other pending requests with overlapping dates are rejected automatically:
+        # they can no longer be confirmed, and tenants have no reason to wait forever.
+        # update() is a single UPDATE for all rows at once. It does NOT call save(), so
+        # auto_now does not fire, and updated_at is set manually.
         Booking.objects.filter(listing_id=booking.listing_id, status=BookingStatus.PENDING) \
             .overlapping(booking.start_date, booking.end_date) \
             .exclude(pk=booking.pk) \
@@ -148,10 +148,10 @@ def confirm_booking(booking_id, landlord):
 
 
 def reject_booking(booking_id, landlord):
-    """Владелец отклоняет заявку."""
+    """The owner rejects a request."""
     with transaction.atomic():
-        # Блокируем бронь и перечитываем: параллельный confirm мог её уже изменить.
-        # Замок на объявление не нужен: отклонение освобождает даты и ничего не занимает.
+        # Lock the booking and re-read it: a parallel confirm may have already changed it.
+        # A lock on the listing is not needed: rejecting frees the dates and takes nothing.
         booking = Booking.objects.select_for_update().get(pk=booking_id, listing__owner=landlord)
 
         _check_transition(
@@ -164,19 +164,19 @@ def reject_booking(booking_id, landlord):
 
 
 def cancel_booking(booking_id, tenant):
-    """Арендатор отменяет свою бронь."""
+    """The tenant cancels their own booking."""
     with transaction.atomic():
-        # Блокируем строку брони и перечитываем её: пока мы проверяли, владелец мог
-        # успеть подтвердить/отклонить бронь, и статус из первого чтения устарел.
+        # Lock the booking row and re-read it: while we were checking, the owner could
+        # have confirmed/rejected the booking, and the status from the first read is stale.
         booking = Booking.objects.select_for_update().get(pk=booking_id, tenant=tenant)
 
         _check_transition(
             booking, BookingStatus.CANCELLED,
             f'A booking with status "{booking.status}" cannot be cancelled.',
         )
-        # Отменять можно не позже, чем за N дней до заезда (N из .env, по умолчанию 1).
-        # Свойство cancellation_deadline = start_date - N дней. Сравниваем с «сегодня»
-        # по Берлину: в сам день дедлайна отмена ещё разрешена, на следующий уже нет.
+        # Cancelling is allowed no later than N days before check-in (N from .env, default 1).
+        # The cancellation_deadline property = start_date - N days. We compare with "today"
+        # in Berlin time: on the deadline day cancelling is still allowed, on the next day it is not.
         if timezone.localdate() > booking.cancellation_deadline:
             raise BookingConflict(
                 f'Cancellation deadline has passed (last day to cancel: {booking.cancellation_deadline}).'

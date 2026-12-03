@@ -2,7 +2,7 @@ from django.urls import path
 
 from apps.bookings import views
 
-# Конкретные пути (requests/) идут раньше <uuid:pk>/.
+# Specific paths (requests/) come before <uuid:pk>/.
 urlpatterns = [
     path('', views.BookingListCreateView.as_view(), name='booking-list'),
     path('requests/', views.BookingRequestsView.as_view(), name='booking-requests'),

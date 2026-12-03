@@ -26,10 +26,10 @@ from apps.users.serializers import (
     UserSerializer,
 )
 
-# ВАЖНО про AllowAny. В settings по умолчанию стоит IsAuthenticated. Middleware
-# пропускает register/login/refresh без токена, но DRF — это второй, независимый
-# уровень: без явного AllowAny он вернул бы 401 и здесь. Поэтому на публичных
-# view permission_classes указан явно.
+# IMPORTANT about AllowAny. In settings IsAuthenticated is the default. The middleware
+# lets register/login/refresh through without a token, but DRF is a second, independent
+# level: without an explicit AllowAny it would return 401 here too. So on public
+# views permission_classes is set explicitly.
 
 
 @extend_schema_view(post=extend_schema(
@@ -56,7 +56,7 @@ from apps.users.serializers import (
 class RegisterView(CreateAPIView):
     serializer_class = RegisterSerializer
     permission_classes = [AllowAny]
-    authentication_classes = []  # токен не нужен; битый токен в заголовке не должен мешать регистрации
+    authentication_classes = []  # no token needed; a broken token in the header must not interfere with registration
 
 
 @extend_schema_view(post=extend_schema(
@@ -136,10 +136,10 @@ class RefreshView(TokenRefreshView):
     },
 ))
 class LogoutView(APIView):
-    """Выход = занести refresh-токен в чёрный список.
+    """Logout = put the refresh token on the blacklist.
 
-    Access-токен отозвать нельзя (он самодостаточен и живёт 30 минут), но без
-    refresh новый access получить уже не удастся.
+    An access token cannot be revoked (it is self-contained and lives 30 minutes), but without
+    a refresh token a new access cannot be obtained anymore.
     """
 
     permission_classes = [IsAuthenticated]
@@ -150,11 +150,11 @@ class LogoutView(APIView):
 
         try:
             token = RefreshToken(serializer.validated_data['refresh'])
-        except TokenError:  # просрочен, подделан или уже в чёрном списке
+        except TokenError:  # expired, forged or already blacklisted
             return Response({'refresh': ['Token is invalid or expired.']},
                             status=status.HTTP_400_BAD_REQUEST)
 
-        # Нельзя разлогинить чужую сессию, зная чужой refresh-токен.
+        # We cannot log out someone else's session by knowing someone else's refresh token.
         if str(token['user_id']) != str(request.user.id):
             return Response({'detail': 'This token does not belong to you.'},
                             status=status.HTTP_403_FORBIDDEN)
@@ -174,7 +174,7 @@ class MeView(RetrieveAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_object(self):
-        # Пользователь уже определён по токену; id в URL не нужен.
+        # The user is already determined by the token; no id in the URL is needed.
         return self.request.user
 
 
@@ -195,11 +195,11 @@ class MeView(RetrieveAPIView):
     },
 ))
 class MyRolesView(APIView):
-    """POST auth/me/roles/ {"role": "landlord"} — добавить себе роль.
+    """POST auth/me/roles/ {"role": "landlord"} — add a role to yourself.
 
-    Идемпотентно: повторный запрос ничего не ломает и тоже отвечает 200.
-    Роль можно только ДОБАВИТЬ себе (себе, не другому: пользователь берётся из токена).
-    Удаления ролей нет — его в задании нет.
+    Idempotent: a repeated request breaks nothing and also answers 200.
+    A role can only be ADDED to yourself (to yourself, not to another: the user is taken from the token).
+    There is no role removal: the assignment does not have it.
     """
 
     permission_classes = [IsAuthenticated]
@@ -208,6 +208,6 @@ class MyRolesView(APIView):
         serializer = AddRoleSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         request.user.add_roles(serializer.validated_data['role'])
-        # Перечитываем пользователя: на объекте из запроса мог остаться кэш групп/прав.
+        # Re-read the user: the object from the request may have a stale cache of groups/permissions.
         user = type(request.user).objects.prefetch_related('groups').get(pk=request.user.pk)
         return Response(UserSerializer(user).data)

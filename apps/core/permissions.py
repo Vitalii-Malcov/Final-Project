@@ -1,16 +1,16 @@
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
-# Уровень 2 защиты. Middleware уже убедился, что токен валиден; здесь решаем,
-# МОЖЕТ ЛИ этот пользователь выполнить действие.
+# Protection level 2. The middleware has already made sure the token is valid; here we decide
+# WHETHER this user MAY perform the action.
 #
-# Роли — это группы Django, а права — стандартные model permissions на группах
-# (выдаёт миграция users/0002). Проверяем КОНКРЕТНОЕ ПРАВО через user.has_perm(),
-# а не имя группы и не поле: так администратор может забрать у группы право в админке,
-# и это подействует сразу. Пользователь берётся из БД по токену, а не из claim 'roles'
-# в самом токене: иначе изменение групп начало бы действовать только через 30 минут,
-# пока живёт старый access-токен.
+# Roles are Django groups, and permissions are standard model permissions on the groups
+# (granted by migration users/0002). We check a SPECIFIC PERMISSION via user.has_perm(),
+# not the group name and not a field: this way an administrator can take a permission away from a group in the admin,
+# and it takes effect immediately. The user is loaded from the DB by the token, not from the 'roles' claim
+# in the token itself: otherwise a change of groups would only take effect after 30 minutes,
+# while the old access token is alive.
 #
-# has_perm: для суперпользователя всегда True, для неактивного всегда False.
+# has_perm: always True for a superuser, always False for an inactive user.
 
 LISTING_WRITE_PERMS = {
     'POST': 'listings.add_listing',
@@ -21,11 +21,11 @@ LISTING_WRITE_PERMS = {
 
 
 class HasPerm(BasePermission):
-    """Основа: нужно право, зависящее от HTTP-метода.
+    """Base: needs a permission that depends on the HTTP method.
 
-    perms        — словарь «метод -> код права»; ключ '*' подходит для любого метода.
-    open_to_read — True: безопасные методы (GET/HEAD/OPTIONS) разрешены всем, включая анонимов.
-    Метод без права в словаре запрещён (безопаснее, чем разрешён по забывчивости).
+    perms        — dict "method -> permission code"; the key '*' fits any method.
+    open_to_read — True: safe methods (GET/HEAD/OPTIONS) are allowed for everyone, including anonymous users.
+    A method without a permission in the dict is forbidden (safer than allowed by oversight).
     """
 
     perms = {}
@@ -43,28 +43,28 @@ class HasPerm(BasePermission):
 
 
 class IsLandlord(HasPerm):
-    """Арендодатель: может публиковать объявления (listings.add_listing)."""
+    """Landlord: may publish listings (listings.add_listing)."""
 
     perms = {'*': 'listings.add_listing'}
     message = 'You need the permission to manage listings (landlord role).'
 
 
 class IsTenant(HasPerm):
-    """Арендатор: может бронировать (bookings.add_booking)."""
+    """Tenant: may book (bookings.add_booking)."""
 
     perms = {'*': 'bookings.add_booking'}
     message = 'You need the permission to make bookings (tenant role).'
 
 
 class CanManageBookings(HasPerm):
-    """Подтверждение/отклонение заявок и список заявок: bookings.change_booking."""
+    """Confirming/rejecting requests and the list of requests: bookings.change_booking."""
 
     perms = {'*': 'bookings.change_booking'}
     message = 'You need the permission to manage booking requests (landlord role).'
 
 
 class IsTenantOrReadOnly(HasPerm):
-    """Читать может любой, отзыв оставить — только с reviews.add_review."""
+    """Anyone may read; leaving a review requires reviews.add_review."""
 
     perms = {'POST': 'reviews.add_review'}
     open_to_read = True
@@ -72,7 +72,7 @@ class IsTenantOrReadOnly(HasPerm):
 
 
 class IsLandlordOrReadOnly(HasPerm):
-    """Читать может любой, создавать объявление — только с listings.add_listing."""
+    """Anyone may read; creating a listing requires listings.add_listing."""
 
     perms = LISTING_WRITE_PERMS
     open_to_read = True
@@ -80,15 +80,15 @@ class IsLandlordOrReadOnly(HasPerm):
 
 
 class IsOwnerOrReadOnly(HasPerm):
-    """Читать может любой; изменять/удалять — нужно право на действие И владение объектом.
+    """Anyone may read; changing/deleting needs the permission for the action AND ownership of the object.
 
-    Две независимые проверки: has_permission — «есть ли у пользователя право на такое
-    действие вообще» (change_listing / delete_listing), has_object_permission — «это
-    ЕГО объект». Одного права мало: иначе любой арендодатель правил бы чужие объявления.
+    Two independent checks: has_permission — "does the user have the right for such an
+    action at all" (change_listing / delete_listing), has_object_permission — "is this
+    THEIR object". The permission alone is not enough: otherwise any landlord could edit other people's listings.
 
-    has_object_permission вызывается DRF только при get_object() — то есть когда
-    объект уже найден. Сравниваем по owner_id, а не obj.owner: так не нужен
-    лишний SQL-запрос за владельцем.
+    has_object_permission is called by DRF only in get_object(), that is when the
+    object has already been found. We compare by owner_id, not obj.owner: this way no
+    extra SQL query for the owner is needed.
     """
 
     perms = LISTING_WRITE_PERMS
@@ -99,8 +99,8 @@ class IsOwnerOrReadOnly(HasPerm):
         if request.method in SAFE_METHODS:
             return True
         if obj.owner_id != request.user.id:
-            # Экземпляр класса создаётся на каждый запрос, поэтому менять message безопасно:
-            # ответ честно говорит, какая из двух проверок не прошла.
+            # The class instance is created for every request, so changing message is safe:
+            # the response honestly says which of the two checks failed.
             self.message = 'Only the owner can modify this object.'
             return False
         return True

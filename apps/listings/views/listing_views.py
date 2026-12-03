@@ -35,10 +35,10 @@ from apps.listings.serializers import (
 
 
 def apply_filters(queryset, params):
-    """Применяет проверенные параметры (validated_data ListingFilterSerializer) к queryset."""
-    # Поиск по ключевым словам: КАЖДОЕ слово должно встретиться в заголовке ИЛИ описании.
-    # «berlin balkon» найдёт объявления, где есть оба слова (не обязательно рядом).
-    # icontains экранирует % и _ сам, SQL-инъекции здесь нет.
+    """Applies the validated parameters (validated_data of ListingFilterSerializer) to the queryset."""
+    # Keyword search: EACH word must occur in the title OR the description.
+    # "berlin balkon" finds listings that have both words (not necessarily next to each other).
+    # icontains escapes % and _ itself, there is no SQL injection here.
     for word in params.get('search', '').split():
         queryset = queryset.filter(Q(title__icontains=word) | Q(description__icontains=word))
 
@@ -54,26 +54,26 @@ def apply_filters(queryset, params):
         queryset = queryset.filter(rooms__gte=params['rooms_min'])
     if 'rooms_max' in params:
         queryset = queryset.filter(rooms__lte=params['rooms_max'])
-    if params.get('housing_type'):  # список, например ['apartment', 'house']
+    if params.get('housing_type'):  # a list, e.g. ['apartment', 'house']
         queryset = queryset.filter(housing_type__in=params['housing_type'])
 
     return queryset.order_by(*params['order_by'])
 
 
 def stats_queryset():
-    """Базовый queryset: все объявления со статистикой и владельцем одним запросом.
+    """Base queryset: all listings with statistics and the owner in one query.
 
-    select_related('owner') делает JOIN, иначе на каждое объявление в списке ушёл бы
-    отдельный запрос за владельцем (проблема N+1).
+    select_related('owner') makes a JOIN, otherwise a separate query for the owner
+    would be sent for every listing in the list (the N+1 problem).
     """
     return Listing.objects.with_stats().select_related('owner')
 
 
 class ListingObjectMixin:
-    """Поиск одного объявления по <uuid:pk> с правилом видимости.
+    """Looks up a single listing by <uuid:pk> with the visibility rule.
 
-    Неактивное объявление видит только владелец. Всем остальным отвечаем 404, а не 403:
-    «запрещено» подтвердило бы, что такое объявление существует.
+    An inactive listing is visible only to the owner. Everyone else gets 404, not 403:
+    "forbidden" would confirm that such a listing exists.
     """
 
     def get_queryset(self):
@@ -83,8 +83,8 @@ class ListingObjectMixin:
         obj = get_object_or_404(self.get_queryset(), pk=self.kwargs['pk'])
         if not obj.is_active and obj.owner_id != self.request.user.id:
             raise Http404
-        # Права на объект (IsOwnerOrReadOnly) проверяем ПОСЛЕ скрытия: иначе для
-        # неактивного чужого объявления вернулось бы 403 вместо 404.
+        # Object permissions (IsOwnerOrReadOnly) are checked AFTER hiding: otherwise for
+        # an inactive listing of someone else 403 would be returned instead of 404.
         self.check_object_permissions(self.request, obj)
         return obj
 
@@ -133,17 +133,17 @@ OPTIONAL_JWT = [{}, {'jwtAuth': []}]
     ),
 )
 class ListingListCreateView(ListCreateAPIView):
-    """GET — публичный список с поиском и фильтрами; POST — создание (арендодатель)."""
+    """GET — public list with search and filters; POST — creation (landlord)."""
 
-    # Явно: чтение открыто всем, включая анонимов (иначе сработал бы дефолтный
-    # IsAuthenticated и GET без токена вернул бы 401), запись — только landlord.
+    # Explicit: reading is open to everyone, including anonymous users (otherwise the default
+    # IsAuthenticated would apply and GET without a token would return 401), writing — landlord only.
     permission_classes = [IsLandlordOrReadOnly]
     serializer_class = ListingSerializer
 
     @cached_property
     def filter_params(self):
-        # Любой неверный параметр -> ValidationError -> 400.
-        # cached_property: проверяем один раз за запрос, хотя читаем в нескольких местах.
+        # Any invalid parameter -> ValidationError -> 400.
+        # cached_property: checked once per request, although read in several places.
         serializer = ListingFilterSerializer(data=self.request.query_params)
         serializer.is_valid(raise_exception=True)
         return serializer.validated_data
@@ -153,16 +153,16 @@ class ListingListCreateView(ListCreateAPIView):
 
     def list(self, request, *args, **kwargs):
         response = super().list(request, *args, **kwargs)
-        self._save_search_history(request)  # только если выше не было ошибки (400/404)
+        self._save_search_history(request)  # only if there was no error above (400/404)
         return response
 
     def _save_search_history(self, request):
-        # Нормализуем: нижний регистр и один пробел между словами, чтобы
-        # «Berlin  Balkon» и «berlin balkon» считались одним запросом.
+        # Normalize: lower case and a single space between words, so that
+        # "Berlin  Balkon" and "berlin balkon" count as one query.
         keyword = ' '.join(self.filter_params.get('search', '').lower().split())
         if not keyword:
             return
-        # Листание результатов того же поиска (?page=2...) — не новый поиск.
+        # Paging through the results of the same search (?page=2...) is not a new search.
         if request.query_params.get('page') not in (None, '', '1'):
             return
         SearchQuery.objects.create(
@@ -173,9 +173,9 @@ class ListingListCreateView(ListCreateAPIView):
     def create(self, request, *args, **kwargs):
         serializer = ListingWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        # Владелец — из токена. Тело запроса на это поле влиять не может.
+        # The owner comes from the token. The request body cannot influence this field.
         listing = serializer.save(owner=request.user)
-        # Отвечаем объектом со статистикой (у только что созданного её ещё нет).
+        # We respond with an object with statistics (a just created one has none yet).
         data = ListingSerializer(stats_queryset().get(pk=listing.pk)).data
         return Response(data, status=status.HTTP_201_CREATED)
 
@@ -247,19 +247,19 @@ class ListingListCreateView(ListCreateAPIView):
     ),
 )
 class ListingDetailView(ListingObjectMixin, RetrieveUpdateDestroyAPIView):
-    """GET — карточка (публично); PUT/PATCH/DELETE — только владелец."""
+    """GET — card (public); PUT/PATCH/DELETE — owner only."""
 
     permission_classes = [IsOwnerOrReadOnly]
     serializer_class = ListingSerializer
 
     def retrieve(self, request, *args, **kwargs):
         listing = self.get_object()
-        # Пишем КАЖДЫЙ просмотр авторизованного пользователя, кроме просмотров владельца
-        # своего объявления. Анонимные просмотры не записываем.
+        # We record EVERY view by an authenticated user, except views by the owner
+        # of their own listing. Anonymous views are not recorded.
         user = request.user
         if user.is_authenticated and listing.owner_id != user.id:
             ListingView.objects.create(listing=listing, user=user)
-            # Счётчик в ответе считает разных людей: перечитываем, чтобы он учёл этот просмотр.
+            # The counter in the response counts different people: we re-read it so that it includes this view.
             listing = stats_queryset().get(pk=listing.pk)
         return Response(ListingSerializer(listing).data)
 
@@ -273,11 +273,11 @@ class ListingDetailView(ListingObjectMixin, RetrieveUpdateDestroyAPIView):
 
     def destroy(self, request, *args, **kwargs):
         listing = self.get_object()
-        # Удалить можно только объявление без броней. Любая бронь (прошлая, текущая,
-        # будущая, даже отменённая) — часть истории арендатора и арендодателя, её
-        # нельзя стирать вместе с объявлением. Такое объявление снимают с публикации
-        # через toggle-status (is_active=False): брони и история сохраняются.
-        # Конфликт состояния -> 409. Ту же защиту в БД держит on_delete=PROTECT.
+        # Only a listing without bookings can be deleted. Any booking (past, current,
+        # future, even cancelled) is part of the tenant's and the landlord's history, and it
+        # must not be erased together with the listing. Such a listing is taken off publication
+        # via toggle-status (is_active=False): bookings and history are kept.
+        # State conflict -> 409. The same protection in the DB is held by on_delete=PROTECT.
         if listing.bookings.exists():
             return Response(
                 {'detail': 'Cannot delete a listing with bookings. Deactivate it via toggle-status instead.'},
@@ -307,7 +307,7 @@ class ListingDetailView(ListingObjectMixin, RetrieveUpdateDestroyAPIView):
     },
 ))
 class ListingToggleStatusView(ListingObjectMixin, GenericAPIView):
-    """PATCH listings/<id>/toggle-status/ — скрыть или снова показать объявление."""
+    """PATCH listings/<id>/toggle-status/ — hide or show the listing again."""
 
     permission_classes = [IsOwnerOrReadOnly]
     serializer_class = ListingToggleStatusSerializer
@@ -316,10 +316,10 @@ class ListingToggleStatusView(ListingObjectMixin, GenericAPIView):
         listing = self.get_object()
         serializer = ListingToggleStatusSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        # Явное значение из тела, а если тела нет — противоположное текущему.
+        # The explicit value from the body, and if there is no body — the opposite of the current one.
         listing.is_active = serializer.validated_data.get('is_active', not listing.is_active)
-        # update_fields ускоряет UPDATE, но auto_now срабатывает только для полей из
-        # этого списка: без 'updated_at' дата изменения бы не обновилась.
+        # update_fields speeds up the UPDATE, but auto_now fires only for the fields in
+        # this list: without 'updated_at' the modification date would not be updated.
         listing.save(update_fields=['is_active', 'updated_at'])
         return Response(ListingSerializer(listing).data)
 
@@ -340,7 +340,7 @@ class ListingToggleStatusView(ListingObjectMixin, GenericAPIView):
     },
 ))
 class MyListingsView(ListAPIView):
-    """GET listings/my/ — свои объявления арендодателя, включая неактивные."""
+    """GET listings/my/ — the landlord's own listings, including inactive ones."""
 
     permission_classes = [IsLandlord]
     serializer_class = ListingSerializer
@@ -348,7 +348,7 @@ class MyListingsView(ListAPIView):
     def get_queryset(self):
         serializer = ListingFilterSerializer(data=self.request.query_params)
         serializer.is_valid(raise_exception=True)
-        queryset = stats_queryset().filter(owner=self.request.user)  # без .active()
+        queryset = stats_queryset().filter(owner=self.request.user)  # without .active()
         return apply_filters(queryset, serializer.validated_data)
 
 
@@ -363,11 +363,11 @@ class MyListingsView(ListAPIView):
     responses={200: ListingSerializer},
 ))
 class PopularListingsView(ListAPIView):
-    """GET listings/popular/ — активные объявления, самые просматриваемые первыми."""
+    """GET listings/popular/ — active listings, the most viewed first."""
 
-    permission_classes = [AllowAny]  # публично
+    permission_classes = [AllowAny]  # public
     serializer_class = ListingSerializer
 
     def get_queryset(self):
-        # '-id' — запасной ключ для стабильной пагинации при равном числе просмотров.
+        # '-id' is a fallback key for stable pagination with an equal number of views.
         return stats_queryset().active().order_by('-views_count', '-id')

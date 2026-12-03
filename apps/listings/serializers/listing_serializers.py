@@ -5,10 +5,10 @@ from apps.users.models import User
 
 
 class OwnerSerializer(serializers.ModelSerializer):
-    """Краткие данные арендодателя внутри объявления.
+    """Short landlord data inside a listing.
 
-    Email и телефон намеренно не отдаём: объявления читают все, включая анонимов,
-    а контакты — персональные данные.
+    Email and phone are intentionally not returned: listings are read by everyone, including anonymous users,
+    and contacts are personal data.
     """
 
     class Meta:
@@ -23,18 +23,18 @@ class OwnerSerializer(serializers.ModelSerializer):
 
 
 class ListingSerializer(serializers.ModelSerializer):
-    """Чтение: то, что клиент видит в списке и в карточке объявления.
+    """Reading: what the client sees in the list and on the listing card.
 
-    views_count / reviews_count / avg_rating — это аннотации из
-    Listing.objects.with_stats(), в самой таблице таких колонок нет. Поэтому
-    queryset во view обязан быть с .with_stats(), иначе поля пропадут из ответа.
+    views_count / reviews_count / avg_rating are annotations from
+    Listing.objects.with_stats(), the table itself has no such columns. So
+    the queryset in the view must have .with_stats(), otherwise the fields disappear from the response.
     """
 
     owner = OwnerSerializer(read_only=True, help_text='The landlord who published the listing.')
     views_count = serializers.IntegerField(read_only=True, help_text='Number of different users who viewed the listing.')
     reviews_count = serializers.IntegerField(read_only=True, help_text='Number of reviews.')
     avg_rating = serializers.FloatField(
-        read_only=True, allow_null=True,  # null, пока нет отзывов
+        read_only=True, allow_null=True,  # null while there are no reviews
         help_text='Average rating from 1 to 5, or null if there are no reviews yet.',
     )
 
@@ -64,13 +64,13 @@ class ListingSerializer(serializers.ModelSerializer):
 
 
 class ListingWriteSerializer(serializers.ModelSerializer):
-    """Запись: создание (POST) и изменение (PUT/PATCH).
+    """Writing: creation (POST) and change (PUT/PATCH).
 
-    Отдельный от ListingSerializer класс, потому что набор полей разный: на запись
-    нельзя принимать owner, счётчики статистики и даты. Правила (title >= 5 символов,
-    description >= 20, price >= 1, rooms 1..50) лежат в валидаторах МОДЕЛИ, а
-    ModelSerializer подхватывает их автоматически. Так правило записано один раз и
-    работает и в API, и в админке.
+    A class separate from ListingSerializer because the set of fields differs: for writing
+    owner, the statistics counters and dates must not be accepted. The rules (title >= 5 characters,
+    description >= 20, price >= 1, rooms 1..50) live in the validators of the MODEL, and
+    ModelSerializer picks them up automatically. This way a rule is written once and
+    works both in the API and in the admin.
     """
 
     class Meta:
@@ -79,7 +79,7 @@ class ListingWriteSerializer(serializers.ModelSerializer):
             'title', 'description', 'city', 'district', 'address',
             'price', 'rooms', 'housing_type', 'is_active',
         )
-        # district в модели blank=True, поэтому ModelSerializer сам делает его необязательным.
+        # district in the model has blank=True, so ModelSerializer makes it optional by itself.
         extra_kwargs = {
             'title': {'help_text': 'Short title, at least 5 characters.'},
             'description': {'help_text': 'Full description, at least 20 characters.'},
@@ -92,17 +92,17 @@ class ListingWriteSerializer(serializers.ModelSerializer):
             'is_active': {'help_text': 'Whether the listing is visible to everyone.'},
         }
 
-    # owner здесь не принимаем никогда: его проставит view из токена
-    # (serializer.save(owner=request.user)). Иначе арендодатель мог бы создать
-    # объявление «от имени» другого пользователя, передав чужой owner в теле.
+    # owner is never accepted here: the view sets it from the token
+    # (serializer.save(owner=request.user)). Otherwise a landlord could create
+    # a listing "on behalf of" another user by passing someone else's owner in the body.
 
 
 class ListingToggleStatusSerializer(serializers.Serializer):
-    """PATCH listings/<id>/toggle-status/: тело необязательно.
+    """PATCH listings/<id>/toggle-status/: the body is optional.
 
-    Без тела — переключить на противоположное. С {"is_active": false} — выставить явно.
-    Явное значение полезно, когда запрос повторили (сеть моргнула): повтор «выключить»
-    не включит объявление обратно, а повтор «переключить» — включил бы.
+    Without a body — switch to the opposite. With {"is_active": false} — set explicitly.
+    An explicit value is useful when the request was repeated (the network blinked): repeating "turn off"
+    will not turn the listing back on, while repeating "toggle" would.
     """
 
     is_active = serializers.BooleanField(

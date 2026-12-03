@@ -12,11 +12,11 @@ urlpatterns = [
     path('api/docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
     path('api/redoc/', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),
     path('admin/', admin.site.urls),
-    # Версия в URL (v1): когда API изменится несовместимо, появится v2, а старые клиенты не сломаются.
+    # Version in the URL (v1): when the API changes incompatibly, v2 appears and old clients do not break.
     path('api/v1/', include('apps.routers')),
 ]
 
-# Эти имена Django ищет в корневом urls.py. Работают только при DEBUG=False
-# (при DEBUG=True Django показывает свою подробную страницу ошибки).
+# Django looks for these names in the root urls.py. They work only with DEBUG=False
+# (with DEBUG=True Django shows its own detailed error page).
 handler404 = 'apps.core.views.not_found'
 handler500 = 'apps.core.views.server_error'

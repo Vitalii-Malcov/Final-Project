@@ -2,6 +2,6 @@ from django.apps import AppConfig
 
 
 class UsersConfig(AppConfig):
-    # Полный путь: приложение лежит внутри пакета apps/, поэтому не просто 'users'.
-    # Без этого Django не найдёт модуль и выдаст ModuleNotFoundError.
+    # Full path: the app lives inside the apps/ package, so not just 'users'.
+    # Without it Django cannot find the module and raises ModuleNotFoundError.
     name = 'apps.users'

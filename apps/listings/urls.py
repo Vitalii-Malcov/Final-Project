@@ -2,8 +2,8 @@ from django.urls import path
 
 from apps.listings import views
 
-# Порядок важен: конкретные пути (my/, popular/, searches/...) идут РАНЬШЕ <uuid:pk>/.
-# Для uuid-конвертера слово «my» всё равно не подошло бы, но так порядок читается однозначно.
+# Order matters: specific paths (my/, popular/, searches/...) come BEFORE <uuid:pk>/.
+# For the uuid converter the word "my" would not match anyway, but this way the order reads unambiguously.
 urlpatterns = [
     path('', views.ListingListCreateView.as_view(), name='listing-list'),
     path('my/', views.MyListingsView.as_view(), name='listing-my'),

@@ -58,16 +58,16 @@ from apps.reviews.serializers import ReviewCreateSerializer, ReviewSerializer
     ),
 )
 class ListingReviewListCreateView(ListCreateAPIView):
-    """GET listings/<id>/reviews/ — все отзывы (публично); POST — оставить отзыв (арендатор)."""
+    """GET listings/<id>/reviews/ — all reviews (public); POST — leave a review (tenant)."""
 
-    # Явно: чтение открыто всем, включая анонимов (иначе дефолтный IsAuthenticated дал бы 401).
+    # Explicit: reading is open to everyone, including anonymous users (otherwise the default IsAuthenticated would give 401).
     permission_classes = [IsTenantOrReadOnly]
     serializer_class = ReviewSerializer
 
     def get_listing(self):
         listing = get_object_or_404(Listing, pk=self.kwargs['listing_id'])
-        # Неактивное объявление скрыто от всех, кроме владельца, и его отзывы тоже:
-        # иначе «скрытое» объявление можно было бы вычислить по отзывам.
+        # An inactive listing is hidden from everyone except the owner, and so are its reviews:
+        # otherwise a "hidden" listing could be detected by its reviews.
         if not listing.is_active and listing.owner_id != self.request.user.id:
             raise Http404
         return listing
@@ -76,18 +76,18 @@ class ListingReviewListCreateView(ListCreateAPIView):
         return (
             Review.objects.filter(booking__listing=self.get_listing())
             .select_related('booking__tenant')
-            .order_by('-created_at', '-id')  # новые первыми; '-id' — стабильная пагинация
+            .order_by('-created_at', '-id')  # newest first; '-id' gives stable pagination
         )
 
     def create(self, request, *args, **kwargs):
         listing = self.get_listing()
 
         serializer = ReviewCreateSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)  # неверная оценка / пустой текст -> 400
+        serializer.is_valid(raise_exception=True)  # invalid rating / empty text -> 400
 
-        # Отзыв — только после настоящего проживания: подтверждённая бронь этого арендатора
-        # на ЭТО объявление, выезд по которой уже наступил (BookingQuerySet.completed()).
-        # Pending, отменённая, отклонённая или ещё будущая бронь не считаются.
+        # A review is only possible after a real stay: a confirmed booking of this tenant
+        # for THIS listing whose check-out has already come (BookingQuerySet.completed()).
+        # A pending, cancelled, rejected or still future booking does not count.
         stays = Booking.objects.completed().filter(listing=listing, tenant=request.user)
         if not stays.exists():
             return Response(
@@ -95,8 +95,8 @@ class ListingReviewListCreateView(ListCreateAPIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        # Один отзыв на одно проживание: берём последнее проживание, по которому
-        # отзыва ещё нет. Если все проживания уже с отзывами — конфликт.
+        # One review per stay: we take the latest stay that
+        # has no review yet. If all stays already have reviews, it is a conflict.
         booking = stays.filter(review__isnull=True).order_by('-end_date').first()
         if booking is None:
             return Response(
@@ -105,14 +105,14 @@ class ListingReviewListCreateView(ListCreateAPIView):
             )
 
         try:
-            # atomic нужен, чтобы при IntegrityError транзакция откатилась чисто и
-            # соединение с БД осталось рабочим.
+            # atomic is needed so that on an IntegrityError the transaction rolls back cleanly and
+            # the DB connection stays usable.
             with transaction.atomic():
-                # Автора и объявление НЕ передаём: они определяются бронью.
+                # We do NOT pass the author and the listing: they are determined by the booking.
                 review = serializer.save(booking=booking)
         except IntegrityError:
-            # Страховка от гонки: два одновременных POST выбрали одну и ту же бронь,
-            # но UNIQUE на booking (OneToOne) в БД пропустит только один.
+            # A safety net against a race: two simultaneous POSTs picked the same booking,
+            # but the UNIQUE on booking (OneToOne) in the DB lets only one through.
             return Response(
                 {'detail': 'You have already reviewed your stays at this listing.'},
                 status=status.HTTP_409_CONFLICT,

@@ -9,15 +9,15 @@ from django.utils import timezone
 from apps.bookings.choices.statuses import BookingStatus
 from apps.core.models import TimeStampedModel, UUIDv7Model
 
-# Максимальная длина брони в ночах.
+# Maximum booking length in nights.
 MAX_NIGHTS = 365
 
-# Код ошибки clean(): даты заняты подтверждённой бронью. Сервис по нему отличает
-# конфликт состояния (409) от неверных данных (400).
+# clean() error code: the dates are taken by a confirmed booking. The service uses it to tell
+# a state conflict (409) from invalid data (400).
 DATES_TAKEN_CODE = 'dates_taken'
 
-# Допустимые переходы статусов: единственное место, где описан жизненный цикл брони.
-# Из отклонённой и отменённой брони выхода нет. Подтверждённую можно только отменить.
+# Allowed status transitions: the only place that describes the booking lifecycle.
+# There is no way out of a rejected or cancelled booking. A confirmed one can only be cancelled.
 ALLOWED_TRANSITIONS = {
     BookingStatus.PENDING:   {BookingStatus.CONFIRMED, BookingStatus.REJECTED, BookingStatus.CANCELLED},
     BookingStatus.CONFIRMED: {BookingStatus.CANCELLED},
@@ -28,49 +28,49 @@ ALLOWED_TRANSITIONS = {
 
 class BookingQuerySet(models.QuerySet):
     def overlapping(self, start_date, end_date):
-        """Брони, пересекающиеся с периодом [start_date, end_date).
+        """Bookings that overlap the period [start_date, end_date).
 
-        Два периода пересекаются, когда каждый начинается раньше конца другого:
-            существующая.start < новый.end  И  существующая.end > новый.start
-        Сравнения строгие: выезд 10-го и заезд 10-го в тот же день не конфликт,
-        ведь ночуют люди не одновременно.
+        Two periods overlap when each one starts before the other ends:
+            existing.start < new.end  AND  existing.end > new.start
+        The comparisons are strict: check-out on the 10th and check-in on the 10th is no conflict,
+        because the guests do not stay overnight at the same time.
         """
         return self.filter(start_date__lt=end_date, end_date__gt=start_date)
 
     def active(self):
-        """Текущие и будущие: ожидает или подтверждено, и ещё не закончились.
+        """Current and future: pending or confirmed, and not finished yet.
 
-        Просроченные заявки (pending, заезд уже наступил) не считаются активными:
-        подтвердить их нельзя, статус в БД при этом не меняется (см. Booking.is_expired).
+        Expired requests (pending, check-in already reached) do not count as active:
+        they cannot be confirmed, and the DB status stays unchanged (see Booking.is_expired).
         """
-        today = timezone.localdate()  # localdate: «сегодня» по Берлину, а не по UTC
+        today = timezone.localdate()  # localdate: "today" in Berlin time, not UTC
         return self.filter(
             status__in=[BookingStatus.PENDING, BookingStatus.CONFIRMED],
             end_date__gt=today,
         ).exclude(status=BookingStatus.PENDING, start_date__lt=today)
 
     def completed(self):
-        """Прошедшие: подтверждённые, выезд наступил. Только по ним можно писать отзыв."""
+        """Past: confirmed, check-out reached. Only these can be reviewed."""
         return self.filter(status=BookingStatus.CONFIRMED, end_date__lte=timezone.localdate())
 
 
 class Booking(UUIDv7Model, TimeStampedModel):
-    """Бронь жилья на период [start_date, end_date): end_date — день выезда."""
+    """Booking of a home for the period [start_date, end_date): end_date is the check-out day."""
 
-    # PROTECT, а не CASCADE: бронь — это история сделки. Удаление объявления или
-    # пользователя не должно стирать прошлые и будущие брони: арендатор потеряет
-    # историю своих поездок, а арендодатель — кто и когда у него жил.
-    # Пока у объявления/пользователя есть брони, удалить его нельзя (ProtectedError);
-    # вместо удаления объявление скрывают (is_active=False), пользователя деактивируют.
+    # PROTECT, not CASCADE: a booking is the history of a deal. Deleting a listing or
+    # a user must not erase past and future bookings: the tenant would lose
+    # the history of their trips, and the landlord would lose who stayed with them and when.
+    # While a listing/user has bookings it cannot be deleted (ProtectedError);
+    # instead the listing is hidden (is_active=False) and the user is deactivated.
     listing = models.ForeignKey('listings.Listing', on_delete=models.PROTECT, related_name='bookings')
     tenant = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='bookings')
     start_date = models.DateField()
     end_date = models.DateField()
-    # Храним только цену за ночь, ЗАФИКСИРОВАННУЮ в момент брони (копия listing.price):
-    # если арендодатель потом поднимет цену, договорённая цена брони не изменится.
-    # Общую сумму НЕ храним: это price_per_night x nights, а nights вычисляется из дат.
-    # Хранить вычисляемое значение — избыточность: при правке дат или цены оно могло бы
-    # разойтись с исходными данными. Поэтому total_price — свойство (см. ниже).
+    # We store only the price per night, FIXED at the moment of booking (a copy of listing.price):
+    # if the landlord raises the price later, the agreed booking price does not change.
+    # The total is NOT stored: it is price_per_night x nights, and nights is computed from the dates.
+    # Storing a computed value is redundancy: when dates or price are edited it could
+    # drift from the source data. So total_price is a property (see below).
     price_per_night = models.DecimalField(max_digits=10, decimal_places=2)
     status = models.CharField(max_length=16, choices=BookingStatus.choices, default=BookingStatus.PENDING)
 
@@ -80,20 +80,20 @@ class Booking(UUIDv7Model, TimeStampedModel):
         db_table = 'bookings'
         ordering = ['-created_at']
         constraints = [
-            # Защита на уровне БД: даже если в сериализаторе забудут проверку,
-            # бронь с выездом раньше заезда в таблицу не попадёт.
+            # Protection at DB level: even if the serializer forgets the check,
+            # a booking with check-out before check-in cannot get into the table.
             models.CheckConstraint(
                 condition=Q(end_date__gt=F('start_date')),
                 name='booking_end_after_start',
             ),
-            # То же правило, что у Listing.price: цена за ночь не меньше 1.
+            # Same rule as Listing.price: price per night is at least 1.
             models.CheckConstraint(condition=Q(price_per_night__gte=1), name='booking_price_per_night_gte_1'),
-            # Статус — только из BookingStatus: choices в Python прямой INSERT не остановят.
+            # Status only from BookingStatus: Python-level choices do not stop a direct INSERT.
             models.CheckConstraint(condition=Q(status__in=BookingStatus.values), name='booking_status_valid'),
         ]
         indexes = [
-            models.Index(fields=['listing', 'status']),  # поиск пересечений по объявлению
-            models.Index(fields=['tenant', 'status']),   # «мои брони»
+            models.Index(fields=['listing', 'status']),  # overlap lookup by listing
+            models.Index(fields=['tenant', 'status']),   # "my bookings"
         ]
 
     def __str__(self):
@@ -105,12 +105,12 @@ class Booking(UUIDv7Model, TimeStampedModel):
 
     @property
     def total_price(self):
-        """Сумма брони: вычисляется из цены за ночь и дат, в БД не хранится."""
+        """Booking total: computed from the price per night and the dates, not stored in the DB."""
         return self.price_per_night * self.nights
 
     @property
     def cancellation_deadline(self):
-        """Последняя дата, когда ещё можно отменить: заезд минус N дней (из .env)."""
+        """Last date when cancelling is still possible: check-in minus N days (from .env)."""
         return self.start_date - timedelta(days=settings.BOOKING_CANCELLATION_DEADLINE_DAYS)
 
     @property
@@ -119,35 +119,35 @@ class Booking(UUIDv7Model, TimeStampedModel):
 
     @property
     def is_expired(self):
-        """Заявка просрочена: ожидает ответа, а день заезда уже наступил.
+        """The request is expired: it awaits a reply, and the check-in day has already come.
 
-        Статус в БД не меняем (фоновых задач в проекте нет): правило применяется
-        при чтении (active()) и при действиях (подтвердить такую заявку нельзя).
+        The DB status is not changed (the project has no background tasks): the rule is applied
+        on read (active()) and on actions (such a request cannot be confirmed).
         """
         return self.status == BookingStatus.PENDING and self.start_date < timezone.localdate()
 
     def can_transition_to(self, new_status):
-        """Разрешён ли переход из текущего статуса в new_status (см. ALLOWED_TRANSITIONS)."""
+        """Whether the transition from the current status to new_status is allowed (see ALLOWED_TRANSITIONS)."""
         return new_status in ALLOWED_TRANSITIONS.get(self.status, set())
 
     def clean(self, check_overlap=True):
-        """Правила одной брони. Их проверяют сервис (full_clean) и сериализатор.
+        """Rules of a single booking. They are checked by the service (full_clean) and the serializer.
 
-        check_overlap=False отключает проверку пересечений: сериализатору она не нужна,
-        потому что работает только под блокировкой объявления (см. services.py).
+        check_overlap=False turns off the overlap check: the serializer does not need it,
+        because it works only under the listing lock (see services.py).
         """
         errors = {}
 
         if self.start_date and self.end_date:
             if self.end_date <= self.start_date:
-                # Совпадает с CheckConstraint в БД, но клиент получает понятный 400,
-                # а не IntegrityError.
+                # Matches the CheckConstraint in the DB, but the client gets a clear 400
+                # instead of an IntegrityError.
                 errors['end_date'] = 'End date must be after start date.'
             elif self.nights > MAX_NIGHTS:
                 errors['end_date'] = f'Booking cannot be longer than {MAX_NIGHTS} nights.'
 
-        # «Не в прошлом» и «объявление активно» — условия СОЗДАНИЯ: у существующей брони
-        # заезд со временем уходит в прошлое, а объявление могут скрыть.
+        # "Not in the past" and "listing is active" are conditions of CREATION: for an existing booking
+        # the check-in moves into the past over time, and the listing may be hidden.
         if self._state.adding and self.start_date and self.start_date < timezone.localdate():
             errors['start_date'] = 'Start date cannot be in the past.'
 
@@ -158,8 +158,8 @@ class Booking(UUIDv7Model, TimeStampedModel):
                 errors['listing'] = 'Listing not found or not available for booking.'
 
         if check_overlap and not errors and self.listing_id and self.start_date and self.end_date:
-            # Пересечение с ПОДТВЕРЖДЁННОЙ бронью этого объявления. exclude(pk=...) нужен,
-            # чтобы бронь не конфликтовала сама с собой при подтверждении.
+            # Overlap with a CONFIRMED booking of this listing. exclude(pk=...) is needed
+            # so that a booking does not conflict with itself when it is confirmed.
             taken = (
                 Booking.objects.filter(listing_id=self.listing_id, status=BookingStatus.CONFIRMED)
                 .overlapping(self.start_date, self.end_date)

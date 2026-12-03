@@ -25,7 +25,7 @@ class UserManagerTests(BaseAPITestCase):
     def test_create_user_lowercases_email_and_hashes_password(self):
         user = User.objects.create_user('Bob@Example.COM', 'secret-pass-1', first_name='B', last_name='B')
         self.assertEqual(user.email, 'bob@example.com')
-        self.assertNotEqual(user.password, 'secret-pass-1')       # в БД не открытый текст
+        self.assertNotEqual(user.password, 'secret-pass-1')       # not plain text in the DB
         self.assertTrue(user.check_password('secret-pass-1'))
         self.assertFalse(user.is_staff or user.is_superuser)
 
@@ -36,7 +36,7 @@ class UserManagerTests(BaseAPITestCase):
     def test_create_superuser(self):
         admin = User.objects.create_superuser('root@example.com', 'secret-pass-1', first_name='R', last_name='R')
         self.assertTrue(admin.is_staff and admin.is_superuser)
-        # Суперпользователь не состоит в группах, но has_perm у него всегда True.
+        # A superuser is in no groups, but has_perm is always True for them.
         self.assertTrue(admin.has_perm('listings.add_listing') and admin.has_perm('bookings.add_booking'))
 
     def test_create_superuser_rejects_wrong_flags(self):
@@ -50,7 +50,7 @@ class UserManagerTests(BaseAPITestCase):
 
 class RegisterTests(BaseAPITestCase):
     def test_register_without_token_returns_201(self):
-        # Главная ловушка этапа: у view явный AllowAny, иначе дефолтный IsAuthenticated дал бы 401.
+        # The main trap of the stage: the view has an explicit AllowAny, otherwise the default IsAuthenticated would give 401.
         response = APIClient().post(REGISTER, register_payload(), format='json')
         self.assertEqual(response.status_code, 201)
         body = response.json()
@@ -127,7 +127,7 @@ class RegisterTests(BaseAPITestCase):
         self.assertEqual(self.client.post(REGISTER, register_payload(email='not-an-email'), format='json').status_code, 400)
 
     def test_cannot_register_as_staff(self):
-        # Лишние поля в теле игнорируются: права через регистрацию получить нельзя.
+        # Extra fields in the body are ignored: permissions cannot be obtained via registration.
         self.client.post(REGISTER, register_payload(is_staff=True, is_superuser=True), format='json')
         user = User.objects.get(email='anna@example.com')
         self.assertFalse(user.is_staff or user.is_superuser)
@@ -216,7 +216,7 @@ class RefreshAndLogoutTests(BaseAPITestCase):
         other_tokens = self.client.post(LOGIN, {'email': 'other@example.com', 'password': PASSWORD}, format='json').json()
         response = client_for(self.user).post(LOGOUT, {'refresh': other_tokens['refresh']}, format='json')
         self.assertEqual(response.status_code, 403)
-        self.assertEqual(BlacklistedToken.objects.count(), 0)  # чужая сессия не тронута
+        self.assertEqual(BlacklistedToken.objects.count(), 0)  # another session is untouched
         self.assertTrue(other.is_active)
 
     def test_logout_validation(self):
@@ -238,7 +238,7 @@ class MyRolesTests(BaseAPITestCase):
 
     def test_add_role_is_idempotent(self):
         client = client_for(self.user)
-        for _ in range(2):  # повторный запрос не ломается и не дублирует группу
+        for _ in range(2):  # a repeated request does not break and does not duplicate the group
             response = client.post(ME_ROLES, {'role': 'landlord'}, format='json')
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json()['roles'], ['landlord', 'tenant'])
@@ -267,7 +267,7 @@ class MyRolesTests(BaseAPITestCase):
 
 
 class AdminRolesTests(BaseAPITestCase):
-    """В админке роли видны в списке пользователей и выбираются при создании (поле groups)."""
+    """In the admin the roles are visible in the user list and are chosen on creation (the groups field)."""
 
     def setUp(self):
         self.admin = User.objects.create_superuser('root@example.com', PASSWORD, first_name='R', last_name='R')

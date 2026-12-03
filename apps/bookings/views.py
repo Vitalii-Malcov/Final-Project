@@ -29,11 +29,11 @@ from apps.core.permissions import CanManageBookings, IsTenant
 
 
 def booking_queryset():
-    """Бронь + объявление + арендатор одним запросом (иначе N+1 в списках)."""
+    """Booking + listing + tenant in one query (otherwise N+1 in lists)."""
     return Booking.objects.select_related('listing', 'tenant')
 
 
-# ---------------------------------------------------------------- арендатор
+# ---------------------------------------------------------------- tenant
 
 @extend_schema_view(
     get=extend_schema(
@@ -83,7 +83,7 @@ def booking_queryset():
     ),
 )
 class BookingListCreateView(ListCreateAPIView):
-    """GET bookings/ — мои брони (?state=); POST bookings/ — создать бронь. Только арендатор."""
+    """GET bookings/ — my bookings (?state=); POST bookings/ — create a booking. Tenant only."""
 
     permission_classes = [IsTenant]
     serializer_class = BookingSerializer
@@ -93,23 +93,23 @@ class BookingListCreateView(ListCreateAPIView):
         params.is_valid(raise_exception=True)
         state = params.validated_data.get('state')
 
-        # Свои брони: чужие здесь не видны вообще.
+        # Own bookings: other people's are not visible here at all.
         queryset = booking_queryset().filter(tenant=self.request.user)
         if state == 'active':
-            queryset = queryset.active()        # pending/confirmed и ещё не закончились
+            queryset = queryset.active()        # pending/confirmed and not finished yet
         elif state == 'completed':
-            queryset = queryset.completed()     # confirmed и выезд уже наступил
+            queryset = queryset.completed()     # confirmed and check-out already reached
         elif state == 'cancelled':
             queryset = queryset.filter(status=BookingStatus.CANCELLED)
         elif state == 'rejected':
             queryset = queryset.filter(status=BookingStatus.REJECTED)
-        # '-id' — запасной ключ для стабильной пагинации при равном created_at.
+        # '-id' is a fallback key for stable pagination when created_at is equal.
         return queryset.order_by('-created_at', '-id')
 
     def create(self, request, *args, **kwargs):
         serializer = BookingCreateSerializer(data=request.data, context={'request': request})
-        serializer.is_valid(raise_exception=True)  # неверные данные -> 400
-        booking = serializer.save()                # правила и блокировки: services.create_booking
+        serializer.is_valid(raise_exception=True)  # invalid data -> 400
+        booking = serializer.save()                # rules and locks: services.create_booking
         return Response(BookingSerializer(booking_queryset().get(pk=booking.pk)).data,
                         status=status.HTTP_201_CREATED)
 
@@ -128,19 +128,19 @@ class BookingListCreateView(ListCreateAPIView):
                409: ERR_CONFLICT},
 ))
 class BookingCancelView(GenericAPIView):
-    """PATCH bookings/<id>/cancel/ — арендатор отменяет свою бронь."""
+    """PATCH bookings/<id>/cancel/ — the tenant cancels their own booking."""
 
     permission_classes = [IsTenant]
     serializer_class = BookingSerializer
 
     def patch(self, request, pk):
-        # Только СВОЯ бронь: по чужой id ответ 404, существование не раскрываем.
+        # Only the tenant's OWN booking: for someone else's id the answer is 404, we do not reveal it exists.
         get_object_or_404(Booking, pk=pk, tenant=request.user)
         services.cancel_booking(pk, request.user)
         return Response(BookingSerializer(booking_queryset().get(pk=pk)).data)
 
 
-# ------------------------------------------------------ арендатор и владелец
+# ------------------------------------------------------ tenant and owner
 
 @extend_schema_view(get=extend_schema(
     tags=[TAG_BOOKINGS],
@@ -153,18 +153,18 @@ class BookingCancelView(GenericAPIView):
     responses={200: BookingSerializer, 401: ERR_UNAUTHORIZED, 404: ERR_NOT_FOUND},
 ))
 class BookingDetailView(RetrieveAPIView):
-    """GET bookings/<id>/ — бронь видят только арендатор и владелец объявления."""
+    """GET bookings/<id>/ — a booking is visible only to the tenant and the listing owner."""
 
-    serializer_class = BookingSerializer  # права: дефолтный IsAuthenticated + фильтр queryset
+    serializer_class = BookingSerializer  # permissions: default IsAuthenticated + queryset filter
 
     def get_queryset(self):
         user = self.request.user
-        # Бронь видит её арендатор ИЛИ владелец жилья. Остальные получают 404: фильтр
-        # в queryset одновременно и проверка прав, и скрывает чужие брони.
+        # A booking is visible to its tenant OR the home owner. Everyone else gets 404: the filter
+        # in the queryset is both the permission check and hides other people's bookings.
         return booking_queryset().filter(Q(tenant=user) | Q(listing__owner=user))
 
 
-# ----------------------------------------------------------------- владелец
+# ----------------------------------------------------------------- owner
 
 @extend_schema_view(get=extend_schema(
     tags=[TAG_BOOKINGS],
@@ -184,7 +184,7 @@ class BookingDetailView(RetrieveAPIView):
     },
 ))
 class BookingRequestsView(ListAPIView):
-    """GET bookings/requests/ — заявки на мои объявления (?status=). Только арендодатель."""
+    """GET bookings/requests/ — requests for my listings (?status=). Landlord only."""
 
     permission_classes = [CanManageBookings]
     serializer_class = BookingSerializer
@@ -214,17 +214,17 @@ class BookingRequestsView(ListAPIView):
                409: ERR_CONFLICT},
 ))
 class BookingConfirmView(GenericAPIView):
-    """PATCH bookings/<id>/confirm/ — владелец подтверждает заявку.
+    """PATCH bookings/<id>/confirm/ — the owner confirms a request.
 
-    Самое чувствительное место проекта: после подтверждения даты считаются занятыми.
-    Блокировки и защита от двойного подтверждения пересекающихся дат: services.confirm_booking.
+    The most sensitive place of the project: after confirmation the dates count as taken.
+    Locks and protection against double confirmation of overlapping dates: services.confirm_booking.
     """
 
     permission_classes = [CanManageBookings]
     serializer_class = BookingSerializer
 
     def patch(self, request, pk):
-        # Только заявки на СВОИ объявления; чужие -> 404.
+        # Only requests for the owner's OWN listings; others -> 404.
         get_object_or_404(Booking, pk=pk, listing__owner=request.user)
         services.confirm_booking(pk, request.user)
         return Response(BookingSerializer(booking_queryset().get(pk=pk)).data)
@@ -243,7 +243,7 @@ class BookingConfirmView(GenericAPIView):
                409: ERR_CONFLICT},
 ))
 class BookingRejectView(GenericAPIView):
-    """PATCH bookings/<id>/reject/ — владелец отклоняет заявку."""
+    """PATCH bookings/<id>/reject/ — the owner rejects a request."""
 
     permission_classes = [CanManageBookings]
     serializer_class = BookingSerializer

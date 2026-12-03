@@ -8,8 +8,8 @@ class ListingAdmin(admin.ModelAdmin):
     list_display = ('title', 'city', 'price', 'rooms', 'housing_type', 'is_active', 'owner')
     list_filter = ('is_active', 'housing_type', 'city')
     search_fields = ('title', 'description', 'city', 'district', 'address')
-    list_select_related = ('owner',)  # одним JOIN-ом, а не по запросу на каждую строку (N+1)
-    raw_id_fields = ('owner',)        # поле-поиск вместо выпадающего списка на всех пользователей
+    list_select_related = ('owner',)  # with a single JOIN, not a query per row (N+1)
+    raw_id_fields = ('owner',)        # a lookup field instead of a dropdown with all users
 
 
 @admin.register(ListingView)

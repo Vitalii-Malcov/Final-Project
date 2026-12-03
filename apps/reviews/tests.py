@@ -25,9 +25,9 @@ def reviews_url(listing):
 class ReviewTestBase(BaseAPITestCase):
     def setUp(self):
         self.landlord = make_user('landlord@example.com', Role.LANDLORD)
-        self.guest = make_user('guest@example.com')      # жил: завершённая подтверждённая бронь
+        self.guest = make_user('guest@example.com')      # stayed: a completed confirmed booking
         self.guest2 = make_user('guest2@example.com')
-        self.stranger = make_user('stranger@example.com')  # броней нет
+        self.stranger = make_user('stranger@example.com')  # no bookings
         self.listing = make_listing(self.landlord)
         self.stay = make_booking(self.listing, self.guest, -10, -7, BookingStatus.CONFIRMED)
 
@@ -86,7 +86,7 @@ class ReviewCreateTests(ReviewTestBase):
         other = make_listing(self.landlord, title='Another one')
         user = make_user('elsewhere@example.com')
         make_booking(other, user, -10, -7, BookingStatus.CONFIRMED)
-        self.assertEqual(self.post(user).status_code, 403)       # на нашем объявлении не жил
+        self.assertEqual(self.post(user).status_code, 403)       # did not stay at our listing
         self.assertEqual(self.post(user, listing=other).status_code, 201)
 
     def test_one_review_per_listing(self):
@@ -104,7 +104,7 @@ class ReviewCreateTests(ReviewTestBase):
     def test_database_enforces_uniqueness_and_rating_range(self):
         Review.objects.create(booking=self.stay, rating=4, comment='ok')
         with self.assertRaises(IntegrityError), transaction.atomic():
-            Review.objects.create(booking=self.stay, rating=3, comment='dup')   # вторая на ту же бронь
+            Review.objects.create(booking=self.stay, rating=3, comment='dup')   # a second one for the same booking
         other_stay = make_booking(self.listing, self.guest2, -20, -17, BookingStatus.CONFIRMED)
         with self.assertRaises(IntegrityError), transaction.atomic():
             Review.objects.create(booking=other_stay, rating=9, comment='bad rating')

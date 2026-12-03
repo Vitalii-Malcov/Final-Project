@@ -35,25 +35,25 @@ def titles(response):
 
 
 class WithStatsTests(BaseAPITestCase):
-    """Модельный уровень: Listing.objects.with_stats()."""
+    """Model level: Listing.objects.with_stats()."""
 
     def test_counts_are_not_multiplied_by_each_other(self):
         owner = make_user('o@example.com', Role.LANDLORD)
         listing = make_listing(owner)
-        # Просмотры считаются по РАЗНЫМ пользователям: три просмотра от трёх людей.
+        # Views are counted by DIFFERENT users: three views from three people.
         for i in range(3):
             ListingView.objects.create(listing=listing, user=make_user(f'v{i}@example.com'))
         for i, rating in enumerate((5, 2)):
             make_review(listing, make_user(f'a{i}@example.com'), rating)
         stats = Listing.objects.with_stats().get(pk=listing.pk)
-        # JOIN обоих таблиц дал бы 6 строк и завышенные счётчики; Subquery считает независимо.
+        # A JOIN of both tables would give 6 rows and inflated counters; Subquery counts independently.
         self.assertEqual((stats.views_count, stats.reviews_count, stats.avg_rating), (3, 2, 3.5))
 
     def test_listing_without_views_and_reviews(self):
         listing = make_listing(make_user('o@example.com', Role.LANDLORD))
         stats = Listing.objects.with_stats().get(pk=listing.pk)
         self.assertEqual((stats.views_count, stats.reviews_count), (0, 0))
-        self.assertIsNone(stats.avg_rating)  # нет отзывов -> нет средней, а не 0.0
+        self.assertIsNone(stats.avg_rating)  # no reviews -> no average, not 0.0
 
     def test_active_filters_hidden(self):
         owner = make_user('o@example.com', Role.LANDLORD)
@@ -133,7 +133,7 @@ class ListingDetailAndVisibilityTests(BaseAPITestCase):
         self.assertEqual(client_for(self.owner).get(detail(self.hidden)).status_code, 200)
 
     def test_inactive_listing_is_404_even_for_modification_by_others(self):
-        # 404, а не 403: чужому не раскрываем, что такое объявление существует.
+        # 404, not 403: we do not reveal to a stranger that such a listing exists.
         self.assertEqual(client_for(self.other).patch(detail(self.hidden), {'price': '5'}, format='json').status_code, 404)
 
     def test_unknown_id_is_404(self):
@@ -154,7 +154,7 @@ class ListingUpdateDeleteTests(BaseAPITestCase):
     def test_owner_patches(self):
         response = client_for(self.owner).patch(detail(self.listing), {'price': '55.50'}, format='json')
         self.assertEqual((response.status_code, response.json()['price']), (200, '55.50'))
-        self.assertIn('views_count', response.json())  # ответ со статистикой, как и у GET
+        self.assertIn('views_count', response.json())  # a response with statistics, like GET
 
     def test_owner_puts_full_body_but_not_partial(self):
         client = client_for(self.owner)
@@ -201,7 +201,7 @@ class ListingUpdateDeleteTests(BaseAPITestCase):
         self.assertEqual(client_for(self.owner).delete(detail(self.listing)).status_code, 409)
 
     def test_cannot_delete_with_any_booking_history(self):
-        # Прошедшая и отменённая брони — тоже история: объявление не удаляется.
+        # A past and a cancelled booking are history too: the listing is not deleted.
         make_booking(self.listing, self.tenant, -10, -7, BookingStatus.CONFIRMED)
         make_booking(self.listing, self.tenant, 10, 12, BookingStatus.CANCELLED)
         self.assertEqual(client_for(self.owner).delete(detail(self.listing)).status_code, 409)
@@ -222,7 +222,7 @@ class ToggleStatusTests(BaseAPITestCase):
 
     def test_explicit_value_is_idempotent(self):
         self.assertFalse(self.toggle(self.owner, {'is_active': False}).json()['is_active'])
-        self.assertFalse(self.toggle(self.owner, {'is_active': False}).json()['is_active'])  # повтор не включает обратно
+        self.assertFalse(self.toggle(self.owner, {'is_active': False}).json()['is_active'])  # a repeat does not turn it back on
         self.assertTrue(self.toggle(self.owner, {'is_active': True}).json()['is_active'])
 
     def test_invalid_value(self):
@@ -232,7 +232,7 @@ class ToggleStatusTests(BaseAPITestCase):
         before = self.listing.updated_at
         self.toggle(self.owner)
         self.listing.refresh_from_db()
-        self.assertGreater(self.listing.updated_at, before)  # update_fields включает updated_at
+        self.assertGreater(self.listing.updated_at, before)  # update_fields includes updated_at
 
     def test_only_owner_can_toggle(self):
         self.assertEqual(self.toggle(make_user('o2@example.com', Role.LANDLORD)).status_code, 403)
@@ -261,7 +261,7 @@ class ListingSearchAndFilterTests(BaseAPITestCase):
 
     def test_search_in_title_and_description_case_insensitive(self):
         self.assertEqual(sorted(titles(self.get('search=BALKON'))), ['Big garden house', 'Cozy Balkon flat'])
-        self.assertEqual(titles(self.get('search=river')), ['Cozy Balkon flat'])  # только в описании
+        self.assertEqual(titles(self.get('search=river')), ['Cozy Balkon flat'])  # only in the description
 
     def test_all_search_words_must_match(self):
         self.assertEqual(titles(self.get('search=balkon garden')), ['Big garden house'])
@@ -271,11 +271,11 @@ class ListingSearchAndFilterTests(BaseAPITestCase):
         self.assertEqual(self.get('search=').json()['count'], 3)
 
     def test_search_does_not_treat_wildcards_specially(self):
-        self.assertEqual(self.get('search=%25').json()['count'], 0)  # '%' ищется буквально
+        self.assertEqual(self.get('search=%25').json()['count'], 0)  # '%' is searched literally
 
     def test_city_is_case_insensitive_exact(self):
         self.assertEqual(self.get('city=berlin').json()['count'], 2)
-        self.assertEqual(self.get('city=Berl').json()['count'], 0)  # iexact, а не icontains
+        self.assertEqual(self.get('city=Berl').json()['count'], 0)  # iexact, not icontains
 
     def test_district(self):
         self.assertEqual(titles(self.get('district=kreuzberg')), ['Studio near station'])
@@ -304,7 +304,7 @@ class ListingSearchAndFilterTests(BaseAPITestCase):
             with self.subTest(query=query):
                 response = self.get(query)
                 self.assertEqual(response.status_code, 400)
-                self.assertTrue(response.json())  # в теле — описание ошибки
+                self.assertTrue(response.json())  # the body has an error description
 
     def test_error_names_the_field(self):
         self.assertIn('price_min', self.get('price_min=100&price_max=50').json())
@@ -313,7 +313,7 @@ class ListingSearchAndFilterTests(BaseAPITestCase):
     def test_ordering_by_price_and_default(self):
         self.assertEqual(titles(self.get('ordering=price')), ['Cozy Balkon flat', 'Studio near station', 'Big garden house'])
         self.assertEqual(titles(self.get('ordering=-price')), ['Big garden house', 'Studio near station', 'Cozy Balkon flat'])
-        self.assertEqual(titles(self.get('')), ['Studio near station', 'Big garden house', 'Cozy Balkon flat'])  # новые первыми
+        self.assertEqual(titles(self.get('')), ['Studio near station', 'Big garden house', 'Cozy Balkon flat'])  # newest first
 
     def test_ordering_by_created_at(self):
         self.assertEqual(titles(self.get('ordering=created_at')), ['Cozy Balkon flat', 'Big garden house', 'Studio near station'])
@@ -331,7 +331,7 @@ class ListingSortByPopularityTests(BaseAPITestCase):
         self.a = make_listing(owner, title='Listing A')
         self.b = make_listing(owner, title='Listing B')
         self.c = make_listing(owner, title='Listing C no reviews')
-        # Популярность = число РАЗНЫХ пользователей: A смотрели трое, B — один.
+        # Popularity = the number of DIFFERENT users: A was viewed by three, B by one.
         for i in range(3):
             ListingView.objects.create(listing=self.a, user=make_user(f'va{i}@example.com'))
         ListingView.objects.create(listing=self.b, user=make_user('vb@example.com'))
@@ -349,7 +349,7 @@ class ListingSortByPopularityTests(BaseAPITestCase):
         self.assertEqual(self.order('-reviews')[:2], ['Listing B', 'Listing A'])
 
     def test_by_rating_puts_unrated_last_in_both_directions(self):
-        # B: (5+4)/2 = 4.5, A: 2.0, C: нет отзывов -> NULL, всегда в конце.
+        # B: (5+4)/2 = 4.5, A: 2.0, C: no reviews -> NULL, always at the end.
         self.assertEqual(self.order('-rating'), ['Listing B', 'Listing A', 'Listing C no reviews'])
         self.assertEqual(self.order('rating'), ['Listing A', 'Listing B', 'Listing C no reviews'])
 
@@ -391,7 +391,7 @@ class ListingViewsHistoryTests(BaseAPITestCase):
         self.assertEqual(ListingView.objects.count(), 0)
 
     def test_every_view_is_recorded_but_counted_once_per_user(self):
-        # В истории хранится каждый просмотр, а популярность считает разных людей.
+        # The history stores every view, while popularity counts different people.
         client = client_for(self.tenant)
         for _ in range(3):
             body = client.get(detail(self.listing)).json()
@@ -463,9 +463,9 @@ class SearchHistoryTests(BaseAPITestCase):
         client = APIClient()
         client.get(f'{LISTINGS}?search=flat')
         client.get(f'{LISTINGS}?search=flat&page=1')
-        self.assertEqual(SearchQuery.objects.count(), 2)  # page=1 — тот же новый поиск
+        self.assertEqual(SearchQuery.objects.count(), 2)  # page=1 is the same new search
         client.get(f'{LISTINGS}?search=flat&page=2')
-        self.assertEqual(SearchQuery.objects.count(), 2)  # page=2 не считается
+        self.assertEqual(SearchQuery.objects.count(), 2)  # page=2 is not counted
 
     def test_my_history_is_private_and_newest_first(self):
         client_for(self.tenant).get(f'{LISTINGS}?search=first')
@@ -478,12 +478,12 @@ class SearchHistoryTests(BaseAPITestCase):
         self.assertEqual(APIClient().get(f'{LISTINGS}searches/my/').status_code, 401)
 
     def test_popular_searches_group_and_order(self):
-        # Считаются разные пользователи: berlin искали трое, munich — двое, hamburg — один.
+        # Different users are counted: berlin was searched by three, munich by two, hamburg by one.
         users = [make_user(f's{i}@example.com') for i in range(3)]
         for word, times in (('berlin', 3), ('hamburg', 1), ('munich', 2)):
             for user in users[:times]:
                 SearchQuery.objects.create(keyword=word, user=user)
-        response = APIClient().get(f'{LISTINGS}searches/popular/')  # публично, без токена
+        response = APIClient().get(f'{LISTINGS}searches/popular/')  # public, without a token
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), [{'keyword': 'berlin', 'count': 3}, {'keyword': 'munich', 'count': 2},
                                            {'keyword': 'hamburg', 'count': 1}])
@@ -500,10 +500,10 @@ class SearchHistoryTests(BaseAPITestCase):
                 self.assertEqual(APIClient().get(f'{LISTINGS}searches/popular/?limit={limit}').status_code, 400)
 
     def test_popular_searches_group_across_users(self):
-        # Регрессия: без явного order_by сортировка модели (-created_at) попала бы в GROUP BY,
-        # и каждый запрос считался бы отдельно (count всегда 1).
+        # Regression: without an explicit order_by the model ordering (-created_at) would end up in GROUP BY,
+        # and every query would be counted separately (count always 1).
         SearchQuery.objects.create(keyword='berlin', user=self.tenant)
         SearchQuery.objects.create(keyword='berlin', user=self.owner)
-        SearchQuery.objects.create(keyword='berlin', user=self.tenant)  # повтор того же человека не считается
-        SearchQuery.objects.create(keyword='berlin')                    # аноним в популярность не входит
+        SearchQuery.objects.create(keyword='berlin', user=self.tenant)  # a repeat by the same person is not counted
+        SearchQuery.objects.create(keyword='berlin')                    # an anonymous one does not count towards popularity
         self.assertEqual(APIClient().get(f'{LISTINGS}searches/popular/').json(), [{'keyword': 'berlin', 'count': 2}])

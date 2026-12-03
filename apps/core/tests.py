@@ -19,19 +19,19 @@ from apps.users.models import User
 API = '/api/v1/'
 PASSWORD = 'S3cure-pass-Xy!'
 
-# В тестах подменяем хешер паролей на быстрый MD5: боевой PBKDF2 намеренно медленный,
-# и сотни create_user замедлили бы набор в разы. Логика паролей при этом та же.
+# In tests we swap the password hasher for a fast MD5: the production PBKDF2 is deliberately slow,
+# and hundreds of create_user calls would slow the suite down several times. The password logic is the same.
 FAST_HASHER = override_settings(PASSWORD_HASHERS=['django.contrib.auth.hashers.MD5PasswordHasher'])
 
 
-# ------------------------------------------------------------ общие помощники
-# Их импортируют тесты остальных приложений. Классы TestCase отсюда НЕ импортируем
-# (только базовые), чтобы тесты не запускались дважды.
+# ------------------------------------------------------------ shared helpers
+# Imported by the tests of the other apps. We do NOT import TestCase classes from here
+# (only base ones), so that the tests do not run twice.
 
 def make_user(email, roles=Role.TENANT, **extra):
-    """roles — имя роли или список имён: make_user('a@x.com', Role.LANDLORD)
-    или make_user('a@x.com', [Role.TENANT, Role.LANDLORD]). Роли = группы,
-    созданные миграцией users/0002 (в тестовой базе они уже есть)."""
+    """roles — a role name or a list of names: make_user('a@x.com', Role.LANDLORD)
+    or make_user('a@x.com', [Role.TENANT, Role.LANDLORD]). Roles = groups
+    created by migration users/0002 (they already exist in the test database)."""
     user = User.objects.create_user(
         email=email, password=PASSWORD, first_name='Test', last_name='User', **extra
     )
@@ -51,7 +51,7 @@ def make_listing(owner, **overrides):
 
 
 def make_booking(listing, tenant, start, end, status=BookingStatus.PENDING):
-    """start/end — смещение в днях от сегодняшней даты (отрицательное = прошлое)."""
+    """start/end — offset in days from today's date (negative = past)."""
     today = timezone.localdate()
     start_date, end_date = today + timedelta(days=start), today + timedelta(days=end)
     return Booking.objects.create(
@@ -61,14 +61,14 @@ def make_booking(listing, tenant, start, end, status=BookingStatus.PENDING):
 
 
 def make_review(listing, author, rating, comment='ok'):
-    """Отзыв привязан к брони, поэтому сначала создаём завершённое проживание."""
+    """A review is tied to a booking, so we first create a completed stay."""
     stay = make_booking(listing, author, -10, -7, BookingStatus.CONFIRMED)
     return Review.objects.create(booking=stay, rating=rating, comment=comment)
 
 
 def bearer(user):
-    """НАСТОЯЩИЙ access-токен в заголовке. force_authenticate не годится: он
-    пропускает JWT-проверку, а middleware смотрит именно на заголовок."""
+    """A REAL access token in the header. force_authenticate does not fit: it
+    skips the JWT check, and the middleware looks exactly at the header."""
     return f'Bearer {AccessToken.for_user(user)}'
 
 
@@ -86,27 +86,27 @@ class BaseAPITestCase(APITestCase):
 
 @FAST_HASHER
 class BaseAPITransactionTestCase(APITransactionTestCase):
-    """Для тестов с потоками: транзакции реально коммитятся, как в боевой работе.
+    """For tests with threads: transactions are really committed, as in production.
 
-    serialized_rollback: после каждого такого теста таблицы очищаются (flush), а вместе с
-    ними исчезли бы группы-роли и их права, созданные миграцией. Этот флаг заставляет
-    Django восстановить данные миграций перед следующим тестом.
+    serialized_rollback: after each such test the tables are cleared (flush), and together with
+    them the role groups and their permissions created by the migration would disappear. This flag makes
+    Django restore the migration data before the next test.
     """
 
     serialized_rollback = True
 
 
-# ---------------------------------------------------------------- тесты core
+# ---------------------------------------------------------------- core tests
 
 class MiddlewareTests(BaseAPITestCase):
-    """Уровень 1 защиты: JWTProtectedRoutesMiddleware."""
+    """Protection level 1: JWTProtectedRoutesMiddleware."""
 
     def setUp(self):
         self.user = make_user('user@example.com')
         self.anon = APIClient()
 
     def test_public_auth_paths_are_not_blocked_by_middleware(self):
-        # Пустое тело даёт 400 от валидации, а не 401: до view запрос дошёл без токена.
+        # An empty body gives 400 from validation, not 401: the request reached the view without a token.
         for path in ('auth/register/', 'auth/login/', 'auth/refresh/'):
             with self.subTest(path=path):
                 self.assertEqual(self.anon.post(f'{API}{path}', {}, format='json').status_code, 400)
@@ -169,13 +169,13 @@ class MiddlewareTests(BaseAPITestCase):
         self.assertEqual(response['WWW-Authenticate'], 'Bearer')
 
     def test_admin_is_not_affected(self):
-        # Админка вне /api/v1/: у неё своя сессионная защита, middleware её не трогает.
+        # The admin is outside /api/v1/: it has its own session protection, the middleware does not touch it.
         self.assertEqual(self.anon.get('/admin/login/').status_code, 200)
 
 
 class ErrorHandlersTests(BaseAPITestCase):
     def test_404_is_json(self):
-        # Тесты идут с DEBUG=False, поэтому срабатывает наш handler404.
+        # Tests run with DEBUG=False, so our handler404 fires.
         response = self.client.get(f'{API}no/such/path/')
         self.assertEqual(response.status_code, 404)
         self.assertEqual(response.json(), {'detail': 'Not found.'})
@@ -214,10 +214,10 @@ class PaginationTests(BaseAPITestCase):
         ids = []
         for page in range(1, 12):
             ids += [x['id'] for x in self.client.get(f'{API}listings/?page={page}').json()['results']]
-        self.assertEqual((len(ids), len(set(ids))), (105, 105))  # стабильный порядок: ничего не потеряно и не повторено
+        self.assertEqual((len(ids), len(set(ids))), (105, 105))  # stable order: nothing lost and nothing repeated
 
 
-# ------------------------------------------------- роли = группы + permissions
+# ------------------------------------------------- roles = groups + permissions
 
 def payload_for_listing():
     return {'title': 'Cosy flat', 'description': 'A cosy flat in the city centre for guests.',
@@ -229,14 +229,14 @@ def day_iso(offset):
 
 
 def revoke(role, perm):
-    """Забрать у группы-роли право 'приложение.действие_модель' (как это сделал бы админ)."""
+    """Take a permission 'app.action_model' away from a role group (as an admin would do)."""
     app_label, codename = perm.split('.')
     Group.objects.get(name=role).permissions.remove(
         Permission.objects.get(content_type__app_label=app_label, codename=codename))
 
 
 class RoleGroupsMigrationTests(BaseAPITestCase):
-    """Группы и права создаёт миграция users/0002: в тестовой базе они уже должны быть."""
+    """Groups and permissions are created by migration users/0002: they must already exist in the test database."""
 
     EXPECTED = {
         'landlord': {'listings.add_listing', 'listings.change_listing', 'listings.delete_listing',
@@ -266,12 +266,12 @@ class MultiRoleTests(BaseAPITestCase):
             'listing': str(foreign.pk), 'start_date': day_iso(10), 'end_date': day_iso(12)}, format='json')
         self.assertEqual(booked.status_code, 201)
 
-        # Своё же жильё он по-прежнему бронировать не может (правило владельца, а не роли).
+        # He still cannot book his own home (an owner rule, not a role rule).
         own = client_for(both).post(f'{API}bookings/', {
             'listing': created.json()['id'], 'start_date': day_iso(10), 'end_date': day_iso(12)}, format='json')
         self.assertEqual(own.status_code, 400)
 
-        # А как арендодатель он подтверждает заявки на своё жильё.
+        # But as a landlord he confirms requests for his own home.
         guest = make_user('guest@example.com')
         booking = make_booking(Listing.objects.get(pk=created.json()['id']), guest, 5, 7)
         self.assertEqual(client_for(both).patch(f'{API}bookings/{booking.pk}/confirm/').status_code, 200)
@@ -284,13 +284,13 @@ class MultiRoleTests(BaseAPITestCase):
 
         self.assertEqual(client.post(f'{API}auth/me/roles/', {'role': 'landlord'}, format='json').status_code, 200)
 
-        # Тот же самый токен: права берутся из БД, а не из claim в токене.
+        # The very same token: permissions come from the DB, not from the claim in the token.
         after = client.post(f'{API}listings/', payload_for_listing(), format='json')
         self.assertEqual(after.status_code, 201)
 
 
 class PermissionsComeFromGroupsTests(BaseAPITestCase):
-    """Если у группы забрать право, действие сразу даёт 403: проверяется именно право, не имя группы."""
+    """If a permission is taken away from a group, the action immediately gives 403: the permission is checked, not the group name."""
 
     def setUp(self):
         self.landlord = make_user('landlord@example.com', Role.LANDLORD)
@@ -313,7 +313,7 @@ class PermissionsComeFromGroupsTests(BaseAPITestCase):
         revoke('landlord', 'listings.change_listing')
         self.assertEqual(client.patch(url, {'title': 'New title here'}, format='json').status_code, 403)
         self.assertEqual(client.patch(f'{url}toggle-status/', {}, format='json').status_code, 403)
-        self.assertEqual(client.get(url).status_code, 200)  # чтение остаётся публичным
+        self.assertEqual(client.get(url).status_code, 200)  # reading stays public
 
     def test_delete_listing(self):
         revoke('landlord', 'listings.delete_listing')

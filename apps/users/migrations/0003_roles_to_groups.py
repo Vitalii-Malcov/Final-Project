@@ -2,22 +2,22 @@ from django.db import migrations
 
 
 def role_to_group(apps, schema_editor):
-    """Старое поле role -> членство в группе с тем же именем."""
+    """The old role field -> membership in the group with the same name."""
     User = apps.get_model('users', 'User')
     Group = apps.get_model('auth', 'Group')
     for role in ('tenant', 'landlord'):
         group = Group.objects.get(name=role)
-        # Через промежуточную таблицу одним INSERT-ом, а не по пользователю.
+        # Through the intermediate table with a single INSERT, not per user.
         group.user_set.add(*User.objects.filter(role=role))
 
 
 def group_to_role(apps, schema_editor):
-    """Откат: у кого есть группа landlord — role='landlord', у остальных 'tenant'.
-    Если было обе роли, старая схема умеет хранить только одну: выигрывает landlord."""
+    """Rollback: whoever has the landlord group gets role='landlord', the others 'tenant'.
+    If there were both roles, the old schema can store only one: landlord wins."""
     User = apps.get_model('users', 'User')
     Group = apps.get_model('auth', 'Group')
-    # list(): MySQL не разрешает UPDATE таблицы с подзапросом к ней же (ошибка 1093),
-    # поэтому id арендодателей читаем заранее, отдельным запросом.
+    # list(): MySQL does not allow UPDATE of a table with a subquery to the same table (error 1093),
+    # so we read the landlords' ids beforehand, in a separate query.
     landlords = list(Group.objects.get(name='landlord').user_set.values_list('pk', flat=True))
     User.objects.filter(pk__in=landlords).update(role='landlord')
     User.objects.exclude(pk__in=landlords).update(role='tenant')

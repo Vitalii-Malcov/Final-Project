@@ -64,13 +64,13 @@ class BookingModelTests(BookingTestBase):
         def overlaps(s, e):
             return Booking.objects.overlapping(today + timedelta(days=s), today + timedelta(days=e)).exists()
 
-        self.assertTrue(overlaps(12, 14))   # внутри
-        self.assertTrue(overlaps(8, 11))    # заходит слева
-        self.assertTrue(overlaps(14, 20))   # заходит справа
-        self.assertTrue(overlaps(5, 30))    # накрывает целиком
-        self.assertTrue(overlaps(10, 15))   # совпадает
-        self.assertFalse(overlaps(5, 10))   # выезд в день заезда существующей: НЕ пересечение
-        self.assertFalse(overlaps(15, 20))  # заезд в день выезда существующей: НЕ пересечение
+        self.assertTrue(overlaps(12, 14))   # inside
+        self.assertTrue(overlaps(8, 11))    # overlaps on the left
+        self.assertTrue(overlaps(14, 20))   # overlaps on the right
+        self.assertTrue(overlaps(5, 30))    # covers entirely
+        self.assertTrue(overlaps(10, 15))   # identical
+        self.assertFalse(overlaps(5, 10))   # check-out on the existing check-in day: NOT an overlap
+        self.assertFalse(overlaps(15, 20))  # check-in on the existing check-out day: NOT an overlap
         self.assertFalse(overlaps(1, 5))
         self.assertTrue(existing.pk)
 
@@ -82,7 +82,7 @@ class BookingModelTests(BookingTestBase):
         make_booking(self.listing, self.tenant, -20, -17, BookingStatus.PENDING)
         self.assertEqual(Booking.objects.active().count(), 2)
         self.assertEqual(Booking.objects.completed().count(), 1)
-        # Выезд сегодня: бронь уже завершена, а не активна.
+        # Check-out today: the booking is already completed, not active.
         ends_today = make_booking(self.listing, self.tenant, -3, 0, BookingStatus.CONFIRMED)
         self.assertTrue(ends_today.is_completed)
         self.assertIn(ends_today, Booking.objects.completed())
@@ -100,7 +100,7 @@ class BookingCreateTests(BookingTestBase):
         response = self.create(10, 13)
         self.assertEqual(response.status_code, 201)
         body = response.json()
-        # В БД хранится цена за ночь, а total_price вычисляется: 100.00 x 3 ночи.
+        # The DB stores the price per night, and total_price is computed: 100.00 x 3 nights.
         self.assertEqual((body['nights'], body['price_per_night'], body['total_price'], body['status']),
                          (3, '100.00', '300.00', 'pending'))
         self.assertEqual(body['cancellation_deadline'], day(9))
@@ -114,7 +114,7 @@ class BookingCreateTests(BookingTestBase):
                        'total_price': '1.00', 'status': 'confirmed', 'tenant': str(self.tenant2.pk)},
             format='json').json()
         self.assertEqual((body['total_price'], body['status'], body['tenant']['id']), ('200.00', 'pending', str(self.tenant.pk)))
-        # Цена объявления выросла — договорённая сумма брони не меняется.
+        # The listing price went up: the agreed booking total does not change.
         self.listing.price = Decimal('999.00')
         self.listing.save()
         self.assertEqual(client_for(self.tenant).get(f"{BOOKINGS}{body['id']}/").json()['total_price'], '200.00')
@@ -131,8 +131,8 @@ class BookingCreateTests(BookingTestBase):
                 self.assertEqual(self.create(start, end).status_code, 400)
 
     def test_boundaries_are_accepted(self):
-        self.assertEqual(self.create(0, 1).status_code, 201)           # заезд сегодня
-        self.assertEqual(self.create(100, 100 + 365).status_code, 201)  # ровно 365 ночей
+        self.assertEqual(self.create(0, 1).status_code, 201)           # check-in today
+        self.assertEqual(self.create(100, 100 + 365).status_code, 201)  # exactly 365 nights
 
     def test_bad_input(self):
         client = client_for(self.tenant)
@@ -147,7 +147,7 @@ class BookingCreateTests(BookingTestBase):
         self.assertEqual(self.create(10, 12, listing=hidden).status_code, 400)
 
     def test_cannot_book_own_listing(self):
-        # Без роли арендатора владелец получил бы 403; чтобы проверить само правило, добавляем ему группу tenant.
+        # Without the tenant role the owner would get 403; to test the rule itself, we add the tenant group to them.
         self.landlord.add_roles(Role.TENANT)
         response = self.create(10, 12, user=self.landlord)
         self.assertEqual(response.status_code, 400)
@@ -167,8 +167,8 @@ class BookingOverlapTests(BookingTestBase):
 
     def test_adjacent_dates_with_confirmed_are_allowed(self):
         make_booking(self.listing, self.tenant2, 10, 15, BookingStatus.CONFIRMED)
-        self.assertEqual(self.create(15, 17).status_code, 201)  # заезд в день выезда
-        self.assertEqual(self.create(5, 10).status_code, 201)   # выезд в день заезда
+        self.assertEqual(self.create(15, 17).status_code, 201)  # check-in on the check-out day
+        self.assertEqual(self.create(5, 10).status_code, 201)   # check-out on the check-in day
 
     def test_own_overlapping_pending_is_409(self):
         make_booking(self.listing, self.tenant, 10, 15)
@@ -218,7 +218,7 @@ class BookingConfirmRejectTests(BookingTestBase):
     def test_confirm_auto_rejects_overlapping_pending_only(self):
         main = make_booking(self.listing, self.tenant, 10, 15)
         overlapping = make_booking(self.listing, self.tenant2, 12, 18)
-        adjacent = make_booking(self.listing, self.tenant2, 15, 17)      # смежная: не пересекается
+        adjacent = make_booking(self.listing, self.tenant2, 15, 17)      # adjacent: no overlap
         far = make_booking(self.listing, self.tenant2, 40, 45)
         other_listing = make_booking(make_listing(self.landlord), self.tenant2, 11, 14)
         cancelled = make_booking(self.listing, self.tenant2, 11, 13, BookingStatus.CANCELLED)
@@ -226,8 +226,8 @@ class BookingConfirmRejectTests(BookingTestBase):
         self.assertEqual(self.status_of(overlapping), 'rejected')
         self.assertEqual(self.status_of(adjacent), 'pending')
         self.assertEqual(self.status_of(far), 'pending')
-        self.assertEqual(self.status_of(other_listing), 'pending')       # другое объявление не затронуто
-        self.assertEqual(self.status_of(cancelled), 'cancelled')         # отменённые не трогаем
+        self.assertEqual(self.status_of(other_listing), 'pending')       # another listing is not affected
+        self.assertEqual(self.status_of(cancelled), 'cancelled')         # cancelled ones are left alone
 
     def test_auto_reject_updates_updated_at(self):
         main = make_booking(self.listing, self.tenant, 10, 15)
@@ -235,16 +235,16 @@ class BookingConfirmRejectTests(BookingTestBase):
         before = victim.updated_at
         self.confirm(main)
         victim.refresh_from_db()
-        self.assertGreater(victim.updated_at, before)  # update() не вызывает auto_now: ставим вручную
+        self.assertGreater(victim.updated_at, before)  # update() does not fire auto_now: set manually
 
     def test_confirm_conflicting_with_confirmed_is_409_and_changes_nothing(self):
         make_booking(self.listing, self.tenant2, 10, 15, BookingStatus.CONFIRMED)
-        # Такая пара могла появиться только в гонке: проверяем защиту самого confirm.
+        # Such a pair could only appear in a race: we test the protection of confirm itself.
         ghost = make_booking(self.listing, self.tenant, 12, 14)
         sibling = make_booking(self.listing, self.tenant2, 20, 22)
         response = self.confirm(ghost)
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(self.status_of(ghost), 'pending')    # транзакция откатилась
+        self.assertEqual(self.status_of(ghost), 'pending')    # the transaction was rolled back
         self.assertEqual(self.status_of(sibling), 'pending')
 
     def test_confirm_only_pending(self):
@@ -260,8 +260,8 @@ class BookingConfirmRejectTests(BookingTestBase):
 
     def test_confirm_permissions(self):
         booking = make_booking(self.listing, self.tenant, 10, 13)
-        self.assertEqual(self.confirm(booking, self.tenant).status_code, 403)             # арендатор
-        self.assertEqual(self.confirm(booking, self.other_landlord).status_code, 404)     # чужой арендодатель
+        self.assertEqual(self.confirm(booking, self.tenant).status_code, 403)             # tenant
+        self.assertEqual(self.confirm(booking, self.other_landlord).status_code, 404)     # another landlord
         self.assertEqual(APIClient().patch(url(booking, 'confirm/')).status_code, 401)
         self.assertEqual(self.status_of(booking), 'pending')
 
@@ -269,7 +269,7 @@ class BookingConfirmRejectTests(BookingTestBase):
         booking = make_booking(self.listing, self.tenant, 10, 13)
         response = self.reject(booking)
         self.assertEqual((response.status_code, response.json()['status']), (200, 'rejected'))
-        self.assertEqual(self.reject(booking).status_code, 409)   # повторно нельзя
+        self.assertEqual(self.reject(booking).status_code, 409)   # not allowed a second time
 
     def test_reject_only_pending(self):
         for status_ in (BookingStatus.CONFIRMED, BookingStatus.CANCELLED):
@@ -298,7 +298,7 @@ class BookingConfirmRejectTests(BookingTestBase):
         first = make_booking(self.listing, self.tenant, 10, 13)
         second = make_booking(self.listing, self.tenant2, 13, 16)
         self.assertEqual(self.confirm(first).status_code, 200)
-        self.assertEqual(self.confirm(second).status_code, 200)  # смежные даты — не конфликт
+        self.assertEqual(self.confirm(second).status_code, 200)  # adjacent dates are no conflict
 
 
 class BookingCancelTests(BookingTestBase):
@@ -315,9 +315,9 @@ class BookingCancelTests(BookingTestBase):
 
     @override_settings(BOOKING_CANCELLATION_DEADLINE_DAYS=1)
     def test_deadline_boundary(self):
-        # Заезд завтра, дедлайн «сегодня»: последний допустимый день, отмена ещё можно.
+        # Check-in tomorrow, deadline "today": the last allowed day, cancelling is still possible.
         self.assertEqual(self.cancel(make_booking(self.listing, self.tenant, 1, 3)).status_code, 200)
-        # Заезд сегодня, дедлайн вчера: поздно.
+        # Check-in today, deadline yesterday: too late.
         late = make_booking(self.listing, self.tenant, 0, 2)
         response = self.cancel(late)
         self.assertEqual(response.status_code, 409)
@@ -343,8 +343,8 @@ class BookingCancelTests(BookingTestBase):
 
     def test_cancel_permissions(self):
         booking = make_booking(self.listing, self.tenant, 10, 13)
-        self.assertEqual(self.cancel(booking, self.tenant2).status_code, 404)        # чужая бронь
-        self.assertEqual(self.cancel(booking, self.landlord).status_code, 403)       # арендодатель
+        self.assertEqual(self.cancel(booking, self.tenant2).status_code, 404)        # someone else's booking
+        self.assertEqual(self.cancel(booking, self.landlord).status_code, 403)       # landlord
         self.assertEqual(APIClient().patch(url(booking, 'cancel/')).status_code, 401)
 
     def test_cancel_frees_dates_for_others(self):
@@ -384,7 +384,7 @@ class BookingReadTests(BookingTestBase):
         self.assertEqual(ids('completed'), {str(finished.pk)})
         self.assertEqual(ids('cancelled'), {str(cancelled.pk)})
         self.assertEqual(ids('rejected'), {str(rejected.pk)})
-        self.assertEqual(len(client.get(BOOKINGS).json()['results']), 5)  # без фильтра — все
+        self.assertEqual(len(client.get(BOOKINGS).json()['results']), 5)  # no filter: all
 
     def test_invalid_state_is_400(self):
         self.assertEqual(client_for(self.tenant).get(f'{BOOKINGS}?state=bogus').status_code, 400)
@@ -419,10 +419,10 @@ class BookingReadTests(BookingTestBase):
 
 
 class ConcurrentConfirmTests(BaseAPITransactionTestCase):
-    """Гонка: владелец (двойной клик, два устройства) одновременно подтверждает ДВЕ пересекающиеся заявки.
+    """Race: the owner (double click, two devices) confirms TWO overlapping requests at the same time.
 
-    Нужен APITransactionTestCase: обычный TestCase оборачивает тест в одну транзакцию,
-    и потоки не увидели бы данные друг друга. Здесь транзакции настоящие, как в боевой работе.
+    APITransactionTestCase is needed: a plain TestCase wraps the test in a single transaction,
+    and the threads would not see each other's data. Here the transactions are real, as in production.
     """
 
     def test_two_simultaneous_confirms_never_double_book(self):
@@ -437,10 +437,10 @@ class ConcurrentConfirmTests(BaseAPITransactionTestCase):
 
             def worker(booking):
                 try:
-                    barrier.wait()  # оба запроса стартуют одновременно
+                    barrier.wait()  # both requests start at the same time
                     statuses.append(client_for(landlord).patch(url(booking, 'confirm/')).status_code)
                 finally:
-                    connections.close_all()  # соединение потока закрываем сами
+                    connections.close_all()  # we close the thread's connection ourselves
 
             threads = [threading.Thread(target=worker, args=(b,)) for b in (first, second)]
             for t in threads:
@@ -448,7 +448,7 @@ class ConcurrentConfirmTests(BaseAPITransactionTestCase):
             for t in threads:
                 t.join()
 
-            # Ровно один подтверждён, второй получил 409; ни одного 500 (deadlock).
+            # Exactly one is confirmed, the other got 409; no 500 (deadlock).
             self.assertEqual(sorted(statuses), [200, 409], f'round {round_number}: {statuses}')
             self.assertEqual(Booking.objects.filter(listing=listing, status=BookingStatus.CONFIRMED).count(), 1)
             self.assertEqual(Booking.objects.filter(listing=listing, status=BookingStatus.REJECTED).count(), 1)

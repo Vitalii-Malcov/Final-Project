@@ -4,28 +4,28 @@ from django.db import models
 
 
 class UUIDv7Model(models.Model):
-    """Абстрактная модель: первичный ключ — UUID версии 7.
+    """Abstract model: the primary key is a UUID version 7.
 
-    Почему UUID, а не 1, 2, 3...:
-      * по URL нельзя перебрать чужие записи (/bookings/1/, /bookings/2/...);
-      * id можно сгенерировать до записи в БД.
-    Почему именно v7, а не v4: v7 начинается с временной метки, поэтому новые
-    ключи растут по возрастанию. В InnoDB (MySQL) первичный ключ — это ещё и
-    порядок хранения строк, и случайные v4 раскидывают вставки по всему
-    индексу, а v7 дописываются в конец. uuid.uuid7 появился в Python 3.14.
+    Why UUID and not 1, 2, 3...:
+      * other people's records cannot be enumerated by URL (/bookings/1/, /bookings/2/...);
+      * the id can be generated before writing to the DB.
+    Why v7 and not v4: v7 starts with a timestamp, so new
+    keys grow in ascending order. In InnoDB (MySQL) the primary key is also
+    the row storage order, and random v4 values scatter the inserts across the whole
+    index, while v7 values are appended to the end. uuid.uuid7 appeared in Python 3.14.
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)
 
     class Meta:
-        abstract = True  # своей таблицы нет: поля копируются в наследников
+        abstract = True  # no table of its own: the fields are copied into the subclasses
 
 
 class TimeStampedModel(models.Model):
-    """Абстрактная модель: когда запись создана и когда последний раз менялась."""
+    """Abstract model: when the record was created and when it was last changed."""
 
-    created_at = models.DateTimeField(auto_now_add=True)  # ставится один раз при создании
-    updated_at = models.DateTimeField(auto_now=True)      # обновляется при каждом save()
+    created_at = models.DateTimeField(auto_now_add=True)  # set once on creation
+    updated_at = models.DateTimeField(auto_now=True)      # updated on every save()
 
     class Meta:
         abstract = True

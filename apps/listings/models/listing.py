@@ -18,43 +18,43 @@ from apps.listings.choices.housing_types import HousingType
 
 
 class ListingQuerySet(models.QuerySet):
-    """Переиспользуемые «куски» запросов: Listing.objects.active().with_stats()."""
+    """Reusable query "pieces": Listing.objects.active().with_stats()."""
 
     def active(self):
-        """Только видимые объявления (is_active=True)."""
+        """Only visible listings (is_active=True)."""
         return self.filter(is_active=True)
 
     def with_stats(self):
-        """Добавляет к каждому объявлению views_count, reviews_count, avg_rating.
+        """Adds views_count, reviews_count, avg_rating to every listing.
 
-        Почему Subquery, а не annotate(Count('views'), Count('reviews')):
-        если одним запросом соединить (JOIN) и просмотры, и отзывы, строки
-        перемножаются: 5 просмотров x 3 отзыва = 15 строк, и оба Count()
-        вернут завышенные числа (приходится городить distinct=True, это
-        медленно). Подзапросы считают каждую таблицу независимо, ничего
-        не умножается, и сортировка по этим полям работает как обычная.
+        Why Subquery and not annotate(Count('views'), Count('reviews')):
+        if views and reviews are combined in one query (JOIN), the rows
+        are multiplied: 5 views x 3 reviews = 15 rows, and both Count()
+        return inflated numbers (you have to add distinct=True, which is
+        slow). Subqueries count each table independently, nothing
+        is multiplied, and sorting by these fields works like a normal one.
 
-        Coalesce подставляет 0 в views_count и reviews_count: «ноль просмотров» и «ноль
-        отзывов» — настоящие числа. А avg_rating без отзывов остаётся NULL: средней
-        оценки нет, и выдумывать 0.0 нельзя (см. сортировку в search_serializers.py).
+        Coalesce puts 0 into views_count and reviews_count: "zero views" and "zero
+        reviews" are real numbers. But avg_rating without reviews stays NULL: there is no average
+        rating, and inventing 0.0 is not allowed (see the sorting in search_serializers.py).
 
-        Модели берём через apps.get_model в момент вызова: если импортировать
-        Review на уровне модуля, listings и reviews импортируют друг друга
-        и получается циклический импорт.
+        We get the models via apps.get_model at call time: if Review were
+        imported at module level, listings and reviews would import each other
+        and we would get a circular import.
         """
         ListingView = apps.get_model('listings', 'ListingView')
         Review = apps.get_model('reviews', 'Review')
 
         views = (
             ListingView.objects.filter(listing=OuterRef('pk'))
-            .order_by()                 # сбрасываем ordering модели, иначе он попадёт в GROUP BY
-            .values('listing')          # группировка по объявлению
-            # Каждый просмотр хранится как история; популярность считает разных людей,
-            # поэтому повторные просмотры одного человека её не накручивают.
+            .order_by()                 # reset the model ordering, otherwise it ends up in GROUP BY
+            .values('listing')          # group by listing
+            # Every view is stored as history; popularity counts different people,
+            # so repeated views by one person do not inflate it.
             .annotate(c=Count('user', distinct=True))
             .values('c')
         )
-        # У отзыва нет своего поля listing: объявление берётся из брони (booking__listing).
+        # A review has no listing field of its own: the listing is taken from the booking (booking__listing).
         reviews = (
             Review.objects.filter(booking__listing=OuterRef('pk'))
             .order_by()
@@ -72,29 +72,29 @@ class ListingQuerySet(models.QuerySet):
         return self.annotate(
             views_count=Coalesce(Subquery(views, output_field=IntegerField()), 0),
             reviews_count=Coalesce(Subquery(reviews, output_field=IntegerField()), 0),
-            # Без Coalesce: у объявления без отзывов средней оценки нет, и это NULL (в JSON null),
-            # а не 0.0. Ноль выглядел бы как реальная оценка «ноль звёзд», хотя шкала 1-5.
+            # Without Coalesce: a listing without reviews has no average rating, and it is NULL (null in JSON),
+            # not 0.0. A zero would look like a real "zero stars" rating, although the scale is 1-5.
             avg_rating=Subquery(rating, output_field=FloatField()),
         )
 
 
 class Listing(UUIDv7Model, TimeStampedModel):
-    """Объявление о сдаче жилья."""
+    """Listing offering a home for rent."""
 
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        # Нет арендодателя -> нет его объявлений. Но если по объявлению есть брони,
-        # CASCADE упрётся в PROTECT у Booking.listing, и удаление пользователя отменится.
+        # No landlord -> no listings of theirs. But if a listing has bookings,
+        # CASCADE runs into PROTECT on Booking.listing, and the user deletion is cancelled.
         on_delete=models.CASCADE,
         related_name='listings',
     )
     title = models.CharField(max_length=200, validators=[MinLengthValidator(5)])
     description = models.TextField(validators=[MinLengthValidator(20), MaxLengthValidator(5000)])
-    city = models.CharField(max_length=100, db_index=True)  # по городу фильтруют чаще всего
+    city = models.CharField(max_length=100, db_index=True)  # filtered by city most often
     district = models.CharField(max_length=100, blank=True)
     address = models.CharField(max_length=255)
-    # Деньги — DecimalField, не FloatField: float хранит 0.1 приблизительно
-    # (0.1 + 0.2 = 0.30000000000000004), а в счетах копейки должны сходиться точно.
+    # Money is a DecimalField, not a FloatField: float stores 0.1 approximately
+    # (0.1 + 0.2 = 0.30000000000000004), while in invoices the cents must add up exactly.
     price = models.DecimalField(
         max_digits=10, decimal_places=2,
         validators=[MinValueValidator(Decimal('1'))],
@@ -110,32 +110,32 @@ class Listing(UUIDv7Model, TimeStampedModel):
         db_table = 'listings'
         ordering = ['-created_at']
         indexes = [
-            # Составные индексы под реальные запросы: «активные, отсортированные/
-            # отфильтрованные по цене (или комнатам)». is_active стоит первым, потому
-            # что по нему фильтруют всегда.
+            # Composite indexes for real queries: "active, sorted/
+            # filtered by price (or rooms)". is_active comes first because
+            # it is always filtered by.
             models.Index(fields=['is_active', 'price']),
             models.Index(fields=['is_active', 'rooms']),
             models.Index(fields=['housing_type']),
         ]
-        # Валидаторы полей (MinValueValidator и т.п.) работают только в Python: в сериализаторе,
-        # админке, full_clean(). Прямой INSERT в MySQL или Listing.objects.create() их обходит.
-        # Поэтому те же правила дублируем в самой БД как CHECK-ограничения (MySQL 8.0.16+
-        # их соблюдает): некорректную строку не сохранит никто — ни API, ни скрипт, ни SQL-консоль.
+        # Field validators (MinValueValidator etc.) work only in Python: in the serializer,
+        # the admin, full_clean(). A direct INSERT into MySQL or Listing.objects.create() bypasses them.
+        # That is why we duplicate the same rules in the DB itself as CHECK constraints (MySQL 8.0.16+
+        # enforces them): nobody can save an incorrect row: not the API, not a script, not an SQL console.
         constraints = [
             models.CheckConstraint(condition=Q(price__gte=1), name='listing_price_gte_1'),
             models.CheckConstraint(condition=Q(rooms__gte=1, rooms__lte=50), name='listing_rooms_1_50'),
-            # Длина строки: CHAR_LENGTH(title) >= 5 (Length считает символы, а не байты).
+            # String length: CHAR_LENGTH(title) >= 5 (Length counts characters, not bytes).
             models.CheckConstraint(condition=GreaterThanOrEqual(Length('title'), 5), name='listing_title_min_5'),
             models.CheckConstraint(
                 condition=GreaterThanOrEqual(Length('description'), 20), name='listing_description_min_20',
             ),
-            # Верхний предел: без него в описание можно сложить десятки килобайт текста.
+            # Upper limit: without it tens of kilobytes of text could be put into the description.
             models.CheckConstraint(
                 condition=LessThanOrEqual(Length('description'), 5000), name='listing_description_max_5000',
             ),
             models.CheckConstraint(condition=~Q(city=''), name='listing_city_not_empty'),
             models.CheckConstraint(condition=~Q(address=''), name='listing_address_not_empty'),
-            # choices тоже проверяются только в Python: без CHECK в колонку можно записать 'castle'.
+            # choices are also checked only in Python: without CHECK 'castle' could be written into the column.
             models.CheckConstraint(
                 condition=Q(housing_type__in=HousingType.values), name='listing_housing_type_valid',
             ),

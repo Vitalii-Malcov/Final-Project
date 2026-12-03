@@ -6,11 +6,11 @@ from apps.core.models import UUIDv7Model
 
 
 class SearchQuery(UUIDv7Model):
-    """История поиска: одно ключевое слово = одна строка.
+    """Search history: one keyword = one row.
 
-    «Популярные запросы» считаются как GROUP BY keyword + COUNT, поэтому по
-    keyword нужен индекс. Слово хранится в нижнем регистре, чтобы «Berlin»
-    и «berlin» попали в одну группу.
+    "Popular queries" are computed as GROUP BY keyword + COUNT, so
+    keyword needs an index. The word is stored in lower case so that "Berlin"
+    and "berlin" fall into one group.
     """
 
     keyword = models.CharField(max_length=255, db_index=True)
@@ -24,7 +24,7 @@ class SearchQuery(UUIDv7Model):
         db_table = 'search_history'
         ordering = ['-created_at']
         constraints = [
-            # Пустое слово в истории поиска бессмысленно и испортило бы «популярные запросы».
+            # An empty word in the search history is meaningless and would spoil the "popular queries".
             models.CheckConstraint(condition=~Q(keyword=''), name='search_keyword_not_empty'),
         ]
 

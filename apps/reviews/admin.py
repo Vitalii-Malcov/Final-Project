@@ -5,9 +5,9 @@ from apps.reviews.models import Review
 
 @admin.register(Review)
 class ReviewAdmin(admin.ModelAdmin):
-    # Только чтение: отзыв пишется через API после проверки брони (проживание состоялось,
-    # автор — арендатор брони), чтобы админка не обходила правила.
-    # author и listing — свойства модели (берутся из брони), в админке их можно показывать.
+    # Read-only: a review is written through the API after the booking is checked (the stay took place,
+    # the author is the tenant of the booking), so that the admin does not bypass the rules.
+    # author and listing are model properties (taken from the booking), they can be shown in the admin.
     list_display = ('listing', 'author', 'rating', 'created_at')
     list_filter = ('rating',)
     list_select_related = ('booking__listing', 'booking__tenant')

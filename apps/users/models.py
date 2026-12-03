@@ -9,39 +9,39 @@ from apps.users.managers import UserManager
 
 
 class User(UUIDv7Model, AbstractBaseUser, PermissionsMixin):
-    """Пользователь системы.
+    """A system user.
 
-    Роли (арендатор / арендодатель) — это группы Django (поле groups из PermissionsMixin),
-    а не отдельное поле: так один человек может быть и арендатором, и арендодателем,
-    а права задаются стандартными permissions на группах.
+    Roles (tenant / landlord) are Django groups (the groups field from PermissionsMixin),
+    not a separate field: this way one person can be both a tenant and a landlord,
+    and permissions are set by standard permissions on the groups.
 
-    Наследование:
-      * UUIDv7Model      — первичный ключ UUID v7;
-      * AbstractBaseUser — password (хеш), last_login, set_password/check_password, но без
-                           лишних полей (в отличие от AbstractUser с его username);
-      * PermissionsMixin — is_superuser, groups, user_permissions для админки.
+    Inheritance:
+      * UUIDv7Model      — primary key UUID v7;
+      * AbstractBaseUser — password (hash), last_login, set_password/check_password, but without
+                           extra fields (unlike AbstractUser with its username);
+      * PermissionsMixin — is_superuser, groups, user_permissions for the admin.
     """
 
     first_name = models.CharField(max_length=150)
     last_name = models.CharField(max_length=150)
-    # unique=True создаёт уникальный индекс: он же ускоряет поиск при логине.
+    # unique=True creates a unique index: it also speeds up the lookup at login.
     email = models.EmailField(unique=True)
     phone = models.CharField(max_length=32, blank=True)
 
-    is_staff = models.BooleanField(default=False)   # пускать ли в админку
-    is_active = models.BooleanField(default=True)   # False = «удалён» без потери истории броней
+    is_staff = models.BooleanField(default=False)   # whether to let into the admin
+    is_active = models.BooleanField(default=True)   # False = "deleted" without losing the booking history
     date_joined = models.DateTimeField(default=timezone.now)
 
     objects = UserManager()
 
-    USERNAME_FIELD = 'email'  # по этому полю входим
-    # Что спросит createsuperuser кроме email и пароля.
+    USERNAME_FIELD = 'email'  # we log in by this field
+    # What createsuperuser will ask for besides email and password.
     REQUIRED_FIELDS = ['first_name', 'last_name']
 
     class Meta:
         db_table = 'users'
         constraints = [
-            # Email — логин; пустая строка прошла бы UNIQUE один раз и создала «безымянный» аккаунт.
+            # Email is the login; an empty string would pass UNIQUE once and create a "nameless" account.
             models.CheckConstraint(condition=~Q(email=''), name='user_email_not_empty'),
         ]
 
@@ -50,19 +50,19 @@ class User(UUIDv7Model, AbstractBaseUser, PermissionsMixin):
 
     @property
     def roles(self):
-        """Имена ролей пользователя, например ['landlord', 'tenant'].
+        """Role names of the user, e.g. ['landlord', 'tenant'].
 
-        Берём только группы-роли: администратор может завести и другие группы,
-        в API они не нужны. groups.all() использует prefetch_related, если он был
-        (так в админке список пользователей не делает запрос на каждую строку).
+        We take only the role groups: an administrator may create other groups too,
+        they are not needed in the API. groups.all() uses prefetch_related if it was applied
+        (so in the admin the user list does not make a query per row).
         """
         return sorted(g.name for g in self.groups.all() if g.name in Role.values)
 
     def add_roles(self, *names):
-        """Добавить роли (идемпотентно: повторное добавление ничего не меняет).
+        """Add roles (idempotent: adding again changes nothing).
 
-        Группа обязана существовать — её создала миграция. Если группы нет, это ошибка
-        настройки, а не ошибка пользователя, поэтому get() упадёт громко, а не молча
-        выдаст пользователю роль без прав.
+        The group must exist: the migration created it. If the group is missing, it is a setup
+        error, not a user error, so get() fails loudly instead of silently
+        giving the user a role without permissions.
         """
         self.groups.add(*(Group.objects.get(name=name) for name in names))

@@ -5,8 +5,8 @@ from apps.bookings.models import Booking
 
 @admin.register(Booking)
 class BookingAdmin(admin.ModelAdmin):
-    # Только чтение: статус меняется только через API и сервис, чтобы админка не обходила правила
-    # (переходы статусов, пересечения дат, блокировки).
+    # Read-only: the status changes only via the API and the service, so the admin does not bypass the rules
+    # (status transitions, date overlaps, locks).
     list_display = ('listing', 'tenant', 'start_date', 'end_date', 'price_per_night', 'total_price', 'status')
     list_filter = ('status',)
     list_select_related = ('listing', 'tenant')

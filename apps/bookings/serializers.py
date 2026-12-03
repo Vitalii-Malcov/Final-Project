@@ -7,12 +7,12 @@ from apps.bookings.models import Booking
 from apps.listings.models import Listing
 from apps.listings.serializers import OwnerSerializer
 
-# Значения ?state= для GET bookings/ -> см. BookingListView.get_queryset.
+# Values of ?state= for GET bookings/ -> see BookingListView.get_queryset.
 BOOKING_STATES = ('active', 'completed', 'cancelled', 'rejected')
 
 
 class BookingListingSerializer(serializers.ModelSerializer):
-    """Краткие данные объявления внутри брони (чтобы не гонять вложенный полный объект)."""
+    """Short listing data inside a booking (so the full nested object is not sent)."""
 
     class Meta:
         model = Listing
@@ -28,10 +28,10 @@ class BookingListingSerializer(serializers.ModelSerializer):
 
 
 class BookingSerializer(serializers.ModelSerializer):
-    """Чтение брони. nights, cancellation_deadline, is_completed — свойства модели."""
+    """Reading a booking. nights, cancellation_deadline, is_completed are model properties."""
 
     listing = BookingListingSerializer(read_only=True, help_text='The booked listing (short data).')
-    # Арендодателю нужно знать, кто бронирует: отдаём id и имя, без email и телефона.
+    # The landlord needs to know who is booking: we return id and name, without email and phone.
     tenant = OwnerSerializer(read_only=True, help_text='The tenant who booked (name only).')
     nights = serializers.IntegerField(read_only=True, help_text='Number of nights.')
     cancellation_deadline = serializers.DateField(
@@ -40,7 +40,7 @@ class BookingSerializer(serializers.ModelSerializer):
     is_completed = serializers.BooleanField(
         read_only=True, help_text='True when the booking is confirmed and the check-out date has passed.',
     )
-    # Свойство модели (price_per_night x nights), а не колонка таблицы.
+    # A model property (price_per_night x nights), not a table column.
     total_price = serializers.DecimalField(
         max_digits=12, decimal_places=2, read_only=True, help_text='Price per night multiplied by the number of nights.',
     )
@@ -65,17 +65,17 @@ class BookingSerializer(serializers.ModelSerializer):
 
 
 class BookingCreateSerializer(serializers.ModelSerializer):
-    """Создание брони: проверяет то, что можно проверить без блокировок.
+    """Creating a booking: checks what can be checked without locks.
 
-    Правила одной брони (даты, своё объявление, активность объявления) описаны в
-    Booking.clean() и здесь не дублируются. Проверки «даты свободны» здесь НЕТ
-    намеренно: она зависит от других броней и выполняется под блокировкой
-    объявления (services.create_booking), иначе между проверкой и записью успеет
-    проскочить параллельный запрос.
+    The rules of a single booking (dates, own listing, listing activity) are described in
+    Booking.clean() and are not duplicated here. There is intentionally NO "dates are free"
+    check here: it depends on other bookings and runs under the listing lock
+    (services.create_booking), otherwise a parallel request could slip through
+    between the check and the write.
     """
 
-    # Несуществующий id и неактивное объявление дают одинаковый ответ 400 (текст ошибки
-    # про неактивное объявление задаёт Booking.clean()): наличие скрытого не раскрываем.
+    # A non-existent id and an inactive listing give the same 400 response (the error text
+    # about an inactive listing comes from Booking.clean()): we do not reveal that a hidden one exists.
     listing = serializers.PrimaryKeyRelatedField(
         queryset=Listing.objects.all(),
         error_messages={
@@ -106,12 +106,12 @@ class BookingCreateSerializer(serializers.ModelSerializer):
 
 
 class BookingStateFilterSerializer(serializers.Serializer):
-    """Проверка ?state= у GET bookings/."""
+    """Validation of ?state= for GET bookings/."""
 
     state = serializers.ChoiceField(required=False, choices=BOOKING_STATES, help_text='Booking state filter.')
 
 
 class BookingStatusFilterSerializer(serializers.Serializer):
-    """Проверка ?status= у GET bookings/requests/."""
+    """Validation of ?status= for GET bookings/requests/."""
 
     status = serializers.ChoiceField(required=False, choices=BookingStatus.choices)

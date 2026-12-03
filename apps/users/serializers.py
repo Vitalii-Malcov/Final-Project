@@ -9,12 +9,12 @@ from apps.users.models import User
 
 
 class UserSerializer(serializers.ModelSerializer):
-    """Публичное представление пользователя. Пароля здесь нет принципиально."""
+    """Public representation of a user. There is no password here, on principle."""
 
     class Meta:
         model = User
         fields = ('id', 'first_name', 'last_name', 'email', 'phone', 'roles', 'date_joined')
-        read_only_fields = fields  # этим сериализатором только отдаём данные
+        read_only_fields = fields  # this serializer only returns data
         # help_text: nur Beschreibung für die OpenAPI-Dokumentation, ändert kein Verhalten.
         extra_kwargs = {
             'id': {'help_text': 'User ID (UUID).'},
@@ -25,8 +25,8 @@ class UserSerializer(serializers.ModelSerializer):
             'date_joined': {'help_text': 'Registration date and time.'},
         }
 
-    # roles — свойство модели (список имён групп-ролей). Явное поле нужно, потому что
-    # ModelSerializer сам такое свойство не подхватит.
+    # roles is a model property (a list of role group names). An explicit field is needed because
+    # ModelSerializer does not pick up such a property by itself.
     roles = serializers.ListField(
         child=serializers.CharField(), read_only=True,
         help_text='Roles of the user: `tenant` and/or `landlord`.',
@@ -34,7 +34,7 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 class RegisterSerializer(serializers.ModelSerializer):
-    # write_only: пароль принимаем, но никогда не возвращаем в ответе.
+    # write_only: we accept the password but never return it in the response.
     password = serializers.CharField(
         write_only=True, style={'input_type': 'password'},
         help_text='Password. Must pass the Django password validators.',
@@ -44,11 +44,11 @@ class RegisterSerializer(serializers.ModelSerializer):
         help_text='Repeat the password. Must be equal to `password`.',
     )
 
-    # Список ролей: по умолчанию только арендатор; можно обе. Пустой список — ошибка:
-    # пользователь без ролей ничего не сможет сделать. Лишнее/неизвестное имя -> 400.
+    # List of roles: by default only tenant; both are possible. An empty list is an error:
+    # a user without roles can do nothing. An extra/unknown name -> 400.
     roles = serializers.ListField(
         child=serializers.ChoiceField(choices=Role.choices),
-        allow_empty=False, default=lambda: [Role.TENANT],  # callable: каждый раз новый список
+        allow_empty=False, default=lambda: [Role.TENANT],  # callable: a new list every time
         help_text='Roles to create the account with. Defaults to `["tenant"]`.',
     )
 
@@ -62,13 +62,13 @@ class RegisterSerializer(serializers.ModelSerializer):
             'first_name': {'required': True, 'allow_blank': False, 'help_text': 'First name.'},
             'last_name': {'required': True, 'allow_blank': False, 'help_text': 'Last name.'},
             'phone': {'help_text': 'Phone number (optional).'},
-            # Стандартный UniqueValidator чувствителен к регистру и сработал бы
-            # до нашего lower(); уникальность проверяем сами в validate_email.
+            # The standard UniqueValidator is case-sensitive and would fire
+            # before our lower(); we check uniqueness ourselves in validate_email.
             'email': {'validators': [], 'help_text': 'Email address. Unique, case-insensitive.'},
         }
 
     def validate_email(self, value):
-        value = value.lower()  # Bob@x.com и bob@x.com — один и тот же аккаунт
+        value = value.lower()  # Bob@x.com and bob@x.com are the same account
         if User.objects.filter(email__iexact=value).exists():
             raise serializers.ValidationError('A user with this email already exists.')
         return value
@@ -77,9 +77,9 @@ class RegisterSerializer(serializers.ModelSerializer):
         if attrs['password'] != attrs['re_password']:
             raise serializers.ValidationError({'re_password': 'Passwords do not match.'})
 
-        # Проверяем пароль валидаторами из settings (длина, "не слишком простой",
-        # не только цифры, не похож на email/имя). Объект User передаём, чтобы
-        # сработала проверка «пароль похож на личные данные».
+        # We check the password with the validators from settings (length, "not too simple",
+        # not only digits, not similar to email/name). We pass the User object so that
+        # the "password is similar to personal data" check fires.
         candidate = User(
             email=attrs.get('email'),
             first_name=attrs.get('first_name', ''),
@@ -87,16 +87,16 @@ class RegisterSerializer(serializers.ModelSerializer):
         )
         try:
             validate_password(attrs['password'], user=candidate)
-        except DjangoValidationError as exc:  # переводим в формат ошибок DRF -> 400
+        except DjangoValidationError as exc:  # convert to the DRF error format -> 400
             raise serializers.ValidationError({'password': list(exc.messages)})
         return attrs
 
     def create(self, validated_data):
         validated_data.pop('re_password')
-        roles = list(dict.fromkeys(validated_data.pop('roles')))  # убираем повторы, порядок сохраняем
-        # create_user, а не User.objects.create: только он хеширует пароль через set_password.
-        # Пользователь и его роли создаются атомарно: если группы вдруг нет, не останется
-        # аккаунта без ролей, который нельзя будет создать повторно (email уже занят).
+        roles = list(dict.fromkeys(validated_data.pop('roles')))  # remove repeats, keep the order
+        # create_user, not User.objects.create: only it hashes the password via set_password.
+        # The user and their roles are created atomically: if the group is suddenly missing, no
+        # account without roles remains that could not be created again (the email is already taken).
         with transaction.atomic():
             user = User.objects.create_user(**validated_data)
             user.add_roles(*roles)
@@ -104,21 +104,21 @@ class RegisterSerializer(serializers.ModelSerializer):
 
 
 class LoginSerializer(TokenObtainPairSerializer):
-    """Вход по email + пароль. Возвращает access, refresh и данные пользователя."""
+    """Login by email + password. Returns access, refresh and the user data."""
 
     @classmethod
     def get_token(cls, user):
         token = super().get_token(user)
-        # Роли в payload токена: фронтенд может сразу показать нужный интерфейс.
-        # Права при этом проверяются по БД (см. core/permissions.py), не по этому полю.
-        # Снимок на момент выдачи: после добавления роли надо обновить токен.
+        # Roles in the token payload: the frontend can show the right interface immediately.
+        # Permissions are still checked against the DB (see core/permissions.py), not this field.
+        # A snapshot at the time of issue: after a role is added the token must be refreshed.
         token['roles'] = user.roles
         return token
 
     def validate(self, attrs):
-        # Email в базе в нижнем регистре; приводим и вход к нему.
+        # The email in the DB is lower case; we convert the login to it too.
         attrs[self.username_field] = attrs[self.username_field].lower()
-        data = super().validate(attrs)  # проверка пароля + генерация access/refresh
+        data = super().validate(attrs)  # password check + generation of access/refresh
         data['user'] = UserSerializer(self.user).data
         return data
 
