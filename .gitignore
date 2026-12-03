@@ -28,3 +28,14 @@ mysql_data/
 *.sql
 *.sql.gz
 backups/
+
+# Schlüssel und Zugangsdaten dürfen nie ins Repository (das Repository ist öffentlich).
+# Ausnahme: das öffentliche RDS-CA-Zertifikat, das die Anwendung für TLS braucht.
+*.pem
+*.key
+*.ppk
+id_rsa*
+id_ed25519*
+.aws/
+*.tfstate*
+!certs/rds-ca.pem
