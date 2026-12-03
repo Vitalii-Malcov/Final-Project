@@ -7,9 +7,42 @@ Back-end приложения для аренды жилья (финальный
 ## Стек
 
 Python 3.14, Django 6.1, Django REST Framework, SimpleJWT (JWT + blacklist), MySQL 8.4,
-django-environ, gunicorn, WhiteNoise, Docker / docker-compose.
+django-environ, gunicorn, WhiteNoise, drf-spectacular (OpenAPI 3, Swagger UI, ReDoc), Docker / docker-compose.
 
-> Ответы API (ошибки, сообщения) — на английском, комментарии в коде — на русском.
+> Ответы API (ошибки, сообщения) и документация OpenAPI — на английском, комментарии в коде — на русском и немецком.
+
+## Документация API (Swagger / ReDoc)
+
+Публичная версия (AWS EC2, HTTPS):
+
+| Что | Ссылка |
+|---|---|
+| **Swagger UI** (интерактивно, с кнопкой Authorize) | https://3-77-211-172.sslip.io/api/docs/ |
+| **ReDoc** (удобное чтение) | https://3-77-211-172.sslip.io/api/redoc/ |
+| **OpenAPI-схема** (YAML; JSON: `?format=json`) | https://3-77-211-172.sslip.io/api/schema/ |
+
+Главная страница `/` перенаправляет на Swagger UI. Локально те же адреса: `http://localhost:8000/api/docs/`,
+`/api/redoc/`, `/api/schema/`. Страницы документации открыты без токена; сами защищённые эндпоинты — нет.
+Swagger UI и ReDoc отдаются из локальных статических файлов (`drf-spectacular-sidecar`), внешние CDN не нужны.
+
+Как попробовать защищённые эндпоинты в Swagger UI:
+1. `POST /api/v1/auth/register/` (или используйте готовый аккаунт), затем `POST /api/v1/auth/login/`.
+2. Скопируйте значение `access` из ответа.
+3. Нажмите **Authorize**, вставьте **только токен** (префикс `Bearer ` Swagger добавит сам) и подтвердите.
+   Токен живёт 30 минут, обновить его можно через `POST /api/v1/auth/refresh/`.
+   Токен намеренно **не сохраняется в браузере** (нет `localStorage`): после перезагрузки страницы Authorize нужно повторить.
+
+Эндпоинты разбиты на группы: Authentication, Users, Listings, Search, Bookings, Reviews. У каждого описаны
+параметры (фильтры, поиск, сортировка, пагинация), тело запроса, ответы и коды ошибок.
+
+Проверка и экспорт схемы:
+
+```powershell
+python manage.py spectacular --validate --fail-on-warn --file openapi.yml
+```
+
+> Публичные ссылки действуют, пока работает сервер; после остановки инфраструктуры
+> (см. `deploy/aws/RUNBOOK.md`) они перестанут открываться.
 
 ## Структура проекта
 
@@ -111,6 +144,8 @@ JWT: access 30 минут, refresh 7 дней, с ротацией; старый
 Пагинация: 10 на странице, `?page_size=` до 100.
 
 ## Эндпоинты `/api/v1/`
+
+Полное описание (параметры, примеры, ошибки) — в [Swagger UI](https://3-77-211-172.sslip.io/api/docs/).
 
 | Метод | URL | Кто | Описание |
 |---|---|---|---|
@@ -260,10 +295,10 @@ API: `http://localhost:${WEB_PORT:-8000}/api/v1/`, админка: `/admin/`.
 python manage.py test
 ```
 
-`APITestCase` в `tests.py` каждого приложения (195 тестов). Авторизация настоящим токеном
+`APITestCase` в `tests.py` каждого приложения (216 тестов) и 25 тестов документации в `apps/core/test_openapi.py` (всего 241): схема без ошибок и предупреждений, все эндпоинты описаны, теги, JWT, фильтры, английский язык, Swagger/ReDoc, редирект с `/`, рабочие примеры. Авторизация настоящим токеном
 `AccessToken.for_user(user)` в заголовке, не `force_authenticate`: middleware проверяет заголовок
 раньше DRF. Тесты идут на отдельную базу `test_rental_housing`. Есть тест реальной гонки на потоках
-(одновременное подтверждение пересекающихся броней).
+(одновременное подтверждение пересекающихся броней): ему нужен настоящий MySQL (блокировки строк), на SQLite он не проходит.
 
 ## Деплой на AWS EC2 (Ubuntu)
 
