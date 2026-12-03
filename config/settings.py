@@ -26,6 +26,8 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     # Сторонние
     'rest_framework',
+    'drf_spectacular',          # OpenAPI-Schema und Swagger UI / ReDoc
+    'drf_spectacular_sidecar',  # Swagger UI / ReDoc lokal ausliefern (kein CDN, funktioniert hinter HTTPS)
     'rest_framework_simplejwt.token_blacklist',  # таблицы для чёрного списка refresh-токенов (logout)
     # Наши приложения (полный путь, т.к. лежат в пакете apps/)
     'apps.core',
@@ -136,6 +138,64 @@ REST_FRAMEWORK = {
     # Только JSON: браузерный интерфейс DRF не нужен, тестируем через Postman.
     'DEFAULT_RENDERER_CLASSES': [
         'rest_framework.renderers.JSONRenderer',
+    ],
+    # Schema-Generator für die API-Dokumentation (drf-spectacular).
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+}
+
+# --- OpenAPI-Dokumentation (drf-spectacular) -----------------------------------
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'Rental Housing API',
+    'DESCRIPTION': (
+        'REST API of a rental housing platform: landlords publish listings, tenants search, book and review them.\n\n'
+        '## Authentication\n1. Create an account with `POST /api/v1/auth/register/`.\n2. Sign in with `POST /api/v1/auth/login/` and copy the `access` token.\n3. Click **Authorize** and paste the token. It is sent as `Authorization: Bearer <token>`.\n\n'
+        'Public endpoints (listing search, popular listings, reviews, popular search keywords) work without a token. Every request that changes data requires one.\n\n'
+        '## Roles\nA user can be a **tenant** (books and reviews), a **landlord** (publishes listings and handles booking requests), or both. Roles are chosen at sign-up and can be extended with `POST /api/v1/auth/me/roles/`.\n\n'
+        '## Pagination\nList endpoints are paginated with `?page=` and `?page_size=` (default 10, maximum 100) and return `count`, `next`, `previous` and `results`.\n\n'
+        '## Errors\nErrors are JSON. Validation errors (400) map field names to lists of messages; other errors use `{"detail": "..."}`. Typical codes: 401 (no or invalid token), 403 (wrong role or not the owner), 404 (not found or hidden), 409 (conflict with the current state).'
+    ),
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,           # /api/schema/ beschreibt sich nicht selbst
+    'SERVE_AUTHENTICATION': [],              # Dokumentation immer öffentlich, auch mit abgelaufenem Token
+    'SCHEMA_PATH_PREFIX': r'/api/v1',
+    'COMPONENT_SPLIT_REQUEST': True,         # getrennte Request-/Response-Komponenten (read_only/write_only)
+    'ENUM_GENERATE_CHOICE_DESCRIPTION': False,  # Enum-Labels im Code sind nicht englisch
+    # Feste Namen für Enums, die in mehreren Serializern vorkommen (sonst Warnung wegen mehrdeutiger Namen).
+    'ENUM_NAME_OVERRIDES': {
+        'RoleEnum': 'apps.users.choices.roles.Role.choices',
+        'HousingTypeEnum': 'apps.listings.choices.housing_types.HousingType.choices',
+        'BookingStatusEnum': 'apps.bookings.choices.statuses.BookingStatus.choices',
+    },
+    # Swagger UI und ReDoc kommen aus drf-spectacular-sidecar (statische Dateien über WhiteNoise).
+    'SWAGGER_UI_DIST': 'SIDECAR',
+    'SWAGGER_UI_FAVICON_HREF': 'SIDECAR',
+    'REDOC_DIST': 'SIDECAR',
+    'SWAGGER_UI_SETTINGS': {
+        'deepLinking': True,
+        # Bewusst AUS: True würde das JWT im localStorage des Browsers speichern (bleibt nach dem
+        # Schließen erhalten, jedes Skript auf dieser Domain könnte es lesen, auch auf geteilten PCs).
+        'persistAuthorization': False,
+        # Swagger UI fragt sonst bei öffentlichen Adressen den externen Dienst validator.swagger.io ab
+        # und übermittelt ihm die Schema-URL. None schaltet das ab.
+        'validatorUrl': None,
+        'displayRequestDuration': True,
+        'filter': True,
+    },
+    # Gruppen in der Dokumentation. Die Namen müssen zu den TAG_*-Konstanten in apps/core/openapi.py passen
+    # (ein Test prüft das).
+    'TAGS': [
+        {'name': 'Authentication', 'description': 'Sign up, sign in, refresh the access token and sign out.'},
+        {'name': 'Users', 'description': 'The current user profile and role management.'},
+        {'name': 'Listings', 'description': 'Rental listings: public search and filters, '
+                                             'landlord management, popular listings.'},
+        {'name': 'Search', 'description': 'Search keyword history and the most popular search keywords.'},
+        {'name': 'Bookings', 'description': 'Booking requests: created by tenants, '
+                                             'confirmed or rejected by landlords.'},
+        {'name': 'Reviews', 'description': 'Reviews of listings, written by tenants after a completed stay.'},
+    ],
+    'POSTPROCESSING_HOOKS': [
+        'drf_spectacular.hooks.postprocess_schema_enums',
+        'apps.core.openapi.english_only_descriptions',
     ],
 }
 
