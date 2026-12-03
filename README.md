@@ -289,13 +289,31 @@ API: `http://localhost:${WEB_PORT:-8000}/api/v1/`, админка: `/admin/`.
 Полезные команды: `docker compose logs -f web`, `docker compose down` (данные сохранятся в `mysql_data/`).
 Для полного сброса БД остановите контейнеры (`docker compose down`) и удалите папку `mysql_data/`.
 
+## Демонстрационные данные
+
+Команда `seed_demo` создаёт вымышленные данные: 35 пользователей (10 арендодателей, 20 арендаторов, 5 с обеими ролями), 50 объявлений в 12 городах Германии, 186 броней во всех состояниях, 54 отзыва, 457 просмотров и 134 поисковых запроса. Даты считаются от дня запуска.
+
+```powershell
+# первый запуск: пароли трёх демо-аккаунтов (landlord01, tenant01, both01) пишутся в файл ВНЕ репозитория
+python manage.py seed_demo --credentials-file C:\path\outsideepo\demo-creds.json
+python manage.py seed_demo --credentials-file ...   # повтор безопасен: дубликатов не будет
+python manage.py seed_demo --refresh --yes --credentials-file ...   # удалить демо-данные и создать заново
+python manage.py seed_demo --purge --yes            # удалить только демо-данные
+```
+
+Демо-пользователи имеют e-mail `@demo.rental-housing.test`; `--purge` не трогает остальных пользователей, администраторов и чужие брони. Пароли нигде не печатаются.
+
+## Postman
+
+Коллекция `postman/rental-housing.postman_collection.json` (155 запросов, 399 проверок: позитивные и негативные сценарии всех эндпоинтов) и окружения `rental-housing.local` / `rental-housing.aws` (`base_url`). Токены и ID сохраняются автоматически, пароль теста генерируется при каждом запуске. Папки A-E создают тестовые данные: запускайте их только на локальной базе. Папка F использует демо-аккаунты (задайте `demo_*` переменные у себя). Запуск без интерфейса: `npx newman run postman/rental-housing.postman_collection.json -e postman/rental-housing.local.postman_environment.json`.
+
 ## Тесты
 
 ```powershell
 python manage.py test
 ```
 
-`APITestCase` в `tests.py` каждого приложения (216 тестов) и 25 тестов документации в `apps/core/test_openapi.py` (всего 241): схема без ошибок и предупреждений, все эндпоинты описаны, теги, JWT, фильтры, английский язык, Swagger/ReDoc, редирект с `/`, рабочие примеры. Авторизация настоящим токеном
+**267 автоматических тестов**: `APITestCase` в `tests.py` каждого приложения (216), 25 тестов документации в `apps/core/test_openapi.py` и 26 тестов демо-данных в `apps/core/test_seed_demo.py`. Документация: схема без ошибок и предупреждений, все эндпоинты описаны, теги, JWT, фильтры, английский язык, Swagger/ReDoc, редирект с `/`, рабочие примеры. Авторизация настоящим токеном
 `AccessToken.for_user(user)` в заголовке, не `force_authenticate`: middleware проверяет заголовок
 раньше DRF. Тесты идут на отдельную базу `test_rental_housing`. Есть тест реальной гонки на потоках
 (одновременное подтверждение пересекающихся броней): ему нужен настоящий MySQL (блокировки строк), на SQLite он не проходит.
