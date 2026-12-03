@@ -39,3 +39,8 @@ id_ed25519*
 .aws/
 *.tfstate*
 !certs/rds-ca.pem
+
+# Private defense materials and demo credentials (never publish)
+docs/defense/
+*demo-creds*.json
+demo-credentials*
