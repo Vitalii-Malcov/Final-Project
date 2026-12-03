@@ -38,11 +38,12 @@ main() {
   [ -f "$INCOMING/VERSION" ] || die "Datei VERSION fehlt in $INCOMING: Hochladen über deploy/push.sh."
   [ "$INCOMING" != "$APP_DIR" ] || die "deploy.sh muss aus dem Verzeichnis mit der NEUEN Version laufen (~/Final-Project.incoming)."
 
-  local new_version cur_version cur_image new_image="$WEB_IMAGE:candidate" migrations="none" pending
+  local plan cur_ref new_version cur_version cur_image new_image="$WEB_IMAGE:candidate" migrations="none" pending
   new_version="$(tr -d '[:space:]' < "$INCOMING/VERSION")"
   cur_version="$(tr -d '[:space:]' < "$APP_DIR/VERSION" 2>/dev/null || true)"
   cur_version="${cur_version:-unbekannt}"
   cur_image="$(running_web_image_id)"
+  cur_ref="$(running_web_image_ref)"
 
   log "Aktuelle Version: $cur_version | neue Version: $new_version"
   log "Laufendes web-Image: ${cur_image:-keines (web läuft nicht)}"
@@ -59,7 +60,16 @@ main() {
   docker_run_app "$new_image" python manage.py makemigrations --check --dry-run
   docker_run_app "$new_image" python manage.py spectacular --validate --fail-on-warn --file /dev/null
   nginx_config_test "$INCOMING"
-  pending="$(docker_run_app "$new_image" python manage.py showmigrations --plan | grep -F '[ ]' || true)"
+  # Сначала сам вывод (с проверкой кода возврата), потом поиск: иначе ошибка showmigrations
+  # (например, БД недоступна) выглядела бы как «непримённых миграций нет».
+  plan="$(docker_run_app "$new_image" python manage.py showmigrations --plan)" \
+    || die "Не удалось получить список миграций (showmigrations завершился с ошибкой). Ничего не изменено."
+  # В плане обязательно есть применённые ([X]) или непримённые ([ ]) миграции; иначе вывод нечитаем.
+  case "$plan" in
+    *"[X]"*|*"[ ]"*) ;;
+    *) die "Список миграций пуст или нечитаем: проверка не может считаться успешной. Ничего не изменено." ;;
+  esac
+  pending="$(printf '%s' "$plan" | grep -F '[ ]' || true)"
   if [ -n "$pending" ]; then
     echo "$pending" >&2
     if [ "$ALLOW_MIGRATIONS" != "1" ]; then
@@ -87,6 +97,7 @@ dann erneut mit --allow-migrations starten. Es wurde nichts verändert." 2
   {
     echo "PREV_VERSION=$cur_version"
     echo "PREV_IMAGE_ID=$cur_image"
+    echo "PREV_IMAGE_REF=$cur_ref"
     echo "NEW_VERSION=$new_version"
     echo "MIGRATIONS=$migrations"
     echo "CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)"

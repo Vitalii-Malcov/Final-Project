@@ -95,6 +95,16 @@ running_web_image_id() {
   docker inspect -f '{{.Image}}' "$cid" 2>/dev/null || true
 }
 
+# Имя образа, которым запущен web (Config.Image): у старой версии без image: в compose это
+# 'final-project-web', у новой 'rental-housing-web:latest'. Нужно, чтобы откат вернул образ под
+# именем, которое ждёт compose-файл ВОССТАНАВЛИВАЕМОЙ версии. Пусто, если web не запущен.
+running_web_image_ref() {
+  local cid
+  cid="$(compose ps -q web 2>/dev/null | head -n 1 || true)"
+  [ -n "$cid" ] || return 0
+  docker inspect -f '{{.Config.Image}}' "$cid" 2>/dev/null || true
+}
+
 # Запуск одноразового контейнера из образа ($1) с настройками боевого web (env-файл, TLS к RDS).
 # docker run --env-file НЕ снимает кавычки со значений ('...'), а docker compose снимает. В
 # .env.production пароль и SECRET_KEY в кавычках, поэтому делаем временную копию без кавычек
@@ -132,6 +142,9 @@ wait_web_healthy() {
     case "$state" in
       running/healthy) log "web healthy (${waited}s)"; return 0 ;;
       running/unhealthy|exited/*|dead/*|gone/*) warn "web не готов: $state"; return 1 ;;
+      # У старой версии (до этого релиза) healthcheck в compose нет: считаем контейнер рабочим,
+      # если он стабильно живёт 15 секунд; настоящую проверку делает check_site (HTTP/HTTPS).
+      running/none) if [ "$waited" -ge 15 ]; then log "web работает (healthcheck в этой версии не задан)"; return 0; fi ;;
     esac
     sleep 3; waited=$((waited + 3))
   done
@@ -213,6 +226,16 @@ do_rollback() {
 
   log "Образ $WEB_IMAGE:rollback -> $WEB_IMAGE:latest, перезапуск web без сборки"
   docker tag "$WEB_IMAGE:rollback" "$WEB_IMAGE:latest"
+  # Старый compose-файл ссылается на образ под прежним именем (например final-project-web):
+  # возвращаем под ним тот же образ. Хеш-идентификаторы не трогаем.
+  local prev_ref
+  prev_ref="$(state_get PREV_IMAGE_REF)"
+  case "$prev_ref" in
+    ''|"$WEB_IMAGE"|"$WEB_IMAGE:latest"|sha256:*) ;;
+    *[!a-z0-9_.:/-]*) ;;
+    [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ;;
+    *) log "Образ также возвращается под прежним именем $prev_ref"; docker tag "$WEB_IMAGE:rollback" "$prev_ref" ;;
+  esac
   compose up -d --no-build --no-deps --force-recreate web
   if nginx_files_differ "$before_nginx" "$APP_DIR"; then
     log "Конфигурация Nginx отличалась: пересоздаю nginx"
