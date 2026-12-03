@@ -2,35 +2,186 @@
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "EC2NurFrankfurt",
+      "Sid": "RunOneT3MicroTaggedProject",
       "Effect": "Allow",
-      "Action": "ec2:*",
-      "Resource": "*",
-      "Condition": { "StringEquals": { "aws:RequestedRegion": "eu-central-1" } }
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:eu-central-1:ACCOUNT_ID:instance/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:InstanceType": "t3.micro",
+          "aws:RequestTag/Project": "rental-housing"
+        }
+      }
     },
     {
-      "Sid": "RDSLesenSnapshotSicherheitsgruppe",
+      "Sid": "RunDiskMax16GbGp3",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:eu-central-1:ACCOUNT_ID:volume/*",
+      "Condition": {
+        "NumericLessThanEquals": { "ec2:VolumeSize": 16 },
+        "StringEquals": {
+          "ec2:VolumeType": "gp3",
+          "aws:RequestTag/Project": "rental-housing"
+        }
+      }
+    },
+    {
+      "Sid": "RunOnlyUbuntu2404AmiAndOwnKey",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": [
+        "arn:aws:ec2:eu-central-1::image/ami-02b235f0c6ba82ba2",
+        "arn:aws:ec2:eu-central-1:ACCOUNT_ID:key-pair/rental-housing-key",
+        "arn:aws:ec2:eu-central-1:ACCOUNT_ID:network-interface/*"
+      ]
+    },
+    {
+      "Sid": "RunOnlyInDefaultVpc",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": [
+        "arn:aws:ec2:eu-central-1:ACCOUNT_ID:subnet/*",
+        "arn:aws:ec2:eu-central-1:ACCOUNT_ID:security-group/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "ec2:Vpc": "arn:aws:ec2:eu-central-1:ACCOUNT_ID:vpc/VPC_ID"
+        }
+      }
+    },
+    {
+      "Sid": "TagOnCreateOnly",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": "arn:aws:ec2:eu-central-1:ACCOUNT_ID:*/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Project": "rental-housing",
+          "ec2:CreateAction": ["RunInstances", "CreateSecurityGroup", "AllocateAddress"]
+        }
+      }
+    },
+    {
+      "Sid": "CreateOwnKeyPairOnly",
+      "Effect": "Allow",
+      "Action": "ec2:CreateKeyPair",
+      "Resource": "arn:aws:ec2:eu-central-1:ACCOUNT_ID:key-pair/rental-housing-key"
+    },
+    {
+      "Sid": "CreateSecurityGroupInDefaultVpc",
+      "Effect": "Allow",
+      "Action": "ec2:CreateSecurityGroup",
+      "Resource": "arn:aws:ec2:eu-central-1:ACCOUNT_ID:vpc/VPC_ID"
+    },
+    {
+      "Sid": "CreateTaggedSecurityGroup",
+      "Effect": "Allow",
+      "Action": "ec2:CreateSecurityGroup",
+      "Resource": "arn:aws:ec2:eu-central-1:ACCOUNT_ID:security-group/*",
+      "Condition": {
+        "StringEquals": { "aws:RequestTag/Project": "rental-housing" }
+      }
+    },
+    {
+      "Sid": "EditRulesOfRdsGroup",
       "Effect": "Allow",
       "Action": [
-        "rds:Describe*",
-        "rds:ListTagsForResource",
-        "rds:CreateDBSnapshot",
-        "rds:AddTagsToResource",
+        "ec2:AuthorizeSecurityGroupIngress",
+        "ec2:RevokeSecurityGroupIngress"
+      ],
+      "Resource": [
+        "arn:aws:ec2:eu-central-1:ACCOUNT_ID:security-group/RDS_SECURITY_GROUP_ID"
+      ]
+    },
+    {
+      "Sid": "EditRulesOfTaggedProjectGroups",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:AuthorizeSecurityGroupIngress",
+        "ec2:RevokeSecurityGroupIngress"
+      ],
+      "Resource": "arn:aws:ec2:eu-central-1:ACCOUNT_ID:security-group/*",
+      "Condition": {
+        "StringEquals": { "aws:ResourceTag/Project": "rental-housing" }
+      }
+    },
+    {
+      "Sid": "AllocateOneTaggedElasticIp",
+      "Effect": "Allow",
+      "Action": "ec2:AllocateAddress",
+      "Resource": "arn:aws:ec2:eu-central-1:ACCOUNT_ID:elastic-ip/*",
+      "Condition": {
+        "StringEquals": { "aws:RequestTag/Project": "rental-housing" }
+      }
+    },
+    {
+      "Sid": "AttachProjectElasticIpToProjectInstance",
+      "Effect": "Allow",
+      "Action": ["ec2:AssociateAddress", "ec2:DisassociateAddress"],
+      "Resource": [
+        "arn:aws:ec2:eu-central-1:ACCOUNT_ID:elastic-ip/*",
+        "arn:aws:ec2:eu-central-1:ACCOUNT_ID:instance/*"
+      ],
+      "Condition": {
+        "StringEquals": { "aws:ResourceTag/Project": "rental-housing" }
+      }
+    },
+    {
+      "Sid": "AttachElasticIpNetworkInterface",
+      "Effect": "Allow",
+      "Action": ["ec2:AssociateAddress", "ec2:DisassociateAddress"],
+      "Resource": "arn:aws:ec2:eu-central-1:ACCOUNT_ID:network-interface/*"
+    },
+    {
+      "Sid": "StartStopOwnInstanceOnly",
+      "Effect": "Allow",
+      "Action": ["ec2:StartInstances", "ec2:StopInstances", "ec2:RebootInstances"],
+      "Resource": "arn:aws:ec2:eu-central-1:ACCOUNT_ID:instance/*",
+      "Condition": {
+        "StringEquals": { "aws:ResourceTag/Project": "rental-housing" }
+      }
+    },
+    {
+      "Sid": "CpuCreditsStandard",
+      "Effect": "Allow",
+      "Action": "ec2:ModifyInstanceCreditSpecification",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": { "aws:RequestedRegion": "eu-central-1" }
+      }
+    },
+    {
+      "Sid": "RdsOnlyThisDatabase",
+      "Effect": "Allow",
+      "Action": [
+        "rds:StartDBInstance",
+        "rds:StopDBInstance",
+        "rds:RebootDBInstance",
         "rds:ModifyDBInstance"
       ],
-      "Resource": "*",
-      "Condition": { "StringEquals": { "aws:RequestedRegion": "eu-central-1" } }
+      "Resource": "arn:aws:rds:eu-central-1:ACCOUNT_ID:db:rental-houssing-db"
     },
     {
-      "Sid": "KontoPlanUndKostenLesen",
+      "Sid": "RdsSnapshotBeforeChanges",
       "Effect": "Allow",
+      "Action": "rds:CreateDBSnapshot",
+      "Resource": [
+        "arn:aws:rds:eu-central-1:ACCOUNT_ID:db:rental-houssing-db",
+        "arn:aws:rds:eu-central-1:ACCOUNT_ID:snapshot:rental-houssing-db-*"
+      ]
+    },
+    {
+      "Sid": "NeverDeleteAnything",
+      "Effect": "Deny",
       "Action": [
-        "freetier:Get*",
-        "billing:Get*",
-        "ce:Get*",
-        "account:GetAccountInformation",
-        "budgets:ViewBudget",
-        "sts:GetCallerIdentity"
+        "ec2:TerminateInstances",
+        "ec2:ReleaseAddress",
+        "ec2:DeleteSecurityGroup",
+        "ec2:DeleteKeyPair",
+        "ec2:DeleteVolume",
+        "rds:DeleteDBInstance",
+        "rds:DeleteDBSnapshot"
       ],
       "Resource": "*"
     }
