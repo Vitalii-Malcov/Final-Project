@@ -10,10 +10,12 @@ COMPOSE="docker compose --env-file .env.production -f docker-compose.ec2.yml"
 # Nur die zwei benötigten Werte lesen (die Datei wird nicht als Shell-Skript ausgeführt).
 DOMAIN="$(grep -E '^DOMAIN=' .env.production | cut -d= -f2-)"
 EMAIL="$(grep -E '^LETSENCRYPT_EMAIL=' .env.production | cut -d= -f2-)"
-if [ -z "$DOMAIN" ] || [ -z "$EMAIL" ]; then
-  echo "DOMAIN und LETSENCRYPT_EMAIL müssen in .env.production stehen." >&2
+if [ -z "$DOMAIN" ]; then
+  echo "DOMAIN muss in .env.production stehen." >&2
   exit 1
 fi
+# Ohne E-Mail: Registrierung ohne Kontaktadresse (keine Ablauf-Erinnerungen von Let's Encrypt).
+if [ -n "$EMAIL" ]; then EMAIL_ARG="--email $EMAIL"; else EMAIL_ARG="--register-unsafely-without-email"; fi
 
 STAGING_ARG=""
 [ "${STAGING:-0}" = "1" ] && STAGING_ARG="--staging"
@@ -23,7 +25,7 @@ $COMPOSE --profile bootstrap up -d nginx-bootstrap
 
 echo "==> Schritt 2: Zertifikat für $DOMAIN anfordern"
 if ! $COMPOSE run --rm --entrypoint certbot certbot certonly --webroot -w /var/www/certbot \
-     -d "$DOMAIN" --email "$EMAIL" --agree-tos --no-eff-email --non-interactive $STAGING_ARG; then
+     -d "$DOMAIN" $EMAIL_ARG --agree-tos --no-eff-email --non-interactive $STAGING_ARG; then
   $COMPOSE --profile bootstrap stop nginx-bootstrap
   echo "Zertifikat fehlgeschlagen. Prüfen: DNS zeigt auf diesen Server? Port 80 in der Security Group offen?" >&2
   exit 1
