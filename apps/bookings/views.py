@@ -118,9 +118,10 @@ class BookingListCreateView(ListCreateAPIView):
     tags=[TAG_BOOKINGS],
     summary='Cancel my booking',
     description=(
-        'The tenant cancels their own booking. Only pending or confirmed bookings can be cancelled, '
-        'and not later than a configured number of days before check-in (default 1 day). '
-        'Requires the **tenant** role. No request body.'
+        'The tenant cancels their own booking. Only pending or confirmed bookings can be cancelled. '
+        'A **pending** request can be withdrawn at any time, even after it has expired. '
+        'A **confirmed** booking can be cancelled only up to a configured number of days before check-in '
+        '(default 1 day); later the answer is 409. Requires the **tenant** role. No request body.'
     ),
     parameters=[BOOKING_ID],
     request=None,
@@ -234,7 +235,7 @@ class BookingConfirmView(GenericAPIView):
     tags=[TAG_BOOKINGS],
     summary='Reject a booking request',
     description=(
-        'The landlord rejects a pending request for one of their listings. '
+        'The landlord rejects a pending request for one of their listings, including an expired one. '
         'Fails with 409 if the booking is not pending. No request body.'
     ),
     parameters=[BOOKING_ID],

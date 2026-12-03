@@ -41,8 +41,10 @@ class BookingSerializer(serializers.ModelSerializer):
         read_only=True, help_text='True when the booking is confirmed and the check-out date has passed.',
     )
     # A model property (price_per_night x nights), not a table column.
+    # max_digits=14, а не 12: цена за ночь до 99 999 999.99 и до 365 ночей дают итог до
+    # 36 499 999 996.35 (13 цифр с копейками). При 12 цифрах DRF падал бы с 500 на дорогих бронях.
     total_price = serializers.DecimalField(
-        max_digits=12, decimal_places=2, read_only=True, help_text='Price per night multiplied by the number of nights.',
+        max_digits=14, decimal_places=2, read_only=True, help_text='Price per night multiplied by the number of nights.',
     )
 
     class Meta:

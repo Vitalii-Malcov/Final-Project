@@ -1,6 +1,6 @@
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
@@ -97,9 +97,17 @@ class RegisterSerializer(serializers.ModelSerializer):
         # create_user, not User.objects.create: only it hashes the password via set_password.
         # The user and their roles are created atomically: if the group is suddenly missing, no
         # account without roles remains that could not be created again (the email is already taken).
-        with transaction.atomic():
-            user = User.objects.create_user(**validated_data)
-            user.add_roles(*roles)
+        try:
+            with transaction.atomic():
+                user = User.objects.create_user(**validated_data)
+                user.add_roles(*roles)
+        except IntegrityError:
+            # Гонка: два запроса одновременно прошли validate_email, и второй упёрся в UNIQUE.
+            # atomic() уже откатил транзакцию и соединение пригодно. Проверка после отката
+            # отличает дубликат email от любой другой ошибки БД: чужие IntegrityError не маскируем.
+            if User.objects.filter(email__iexact=validated_data['email']).exists():
+                raise serializers.ValidationError({'email': ['A user with this email already exists.']})
+            raise
         return user
 
 

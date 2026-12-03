@@ -17,8 +17,10 @@ class ListingView(UUIDv7Model):
     """
 
     listing = models.ForeignKey('listings.Listing', on_delete=models.CASCADE, related_name='views')
-    # An anonymous user may also view -> null. SET_NULL: when the user is deleted
-    # the view stays in the statistics, just without an author.
+    # Анонимные просмотры НЕ записываются (см. ListingDetailView.retrieve), поэтому user заполнен
+    # при создании строки. null появляется позже: SET_NULL сохраняет строку истории, когда
+    # пользователя удаляют, только без автора. COUNT(DISTINCT user) строки с NULL не считает,
+    # так что такие просмотры не входят в «популярность» (число разных людей).
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
         null=True, blank=True, related_name='listing_views',

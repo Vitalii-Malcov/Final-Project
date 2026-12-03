@@ -48,6 +48,19 @@ class User(UUIDv7Model, AbstractBaseUser, PermissionsMixin):
     def __str__(self):
         return self.email
 
+    def clean(self):
+        # Нормализация email в форме админки: Model.full_clean вызывает clean() ДО проверки
+        # уникальности, поэтому Bob@x.com сравнивается с уже сохранённым bob@x.com.
+        super().clean()
+        self.email = (self.email or '').lower()
+
+    def save(self, *args, **kwargs):
+        # Последний рубеж: какой бы путь ни создавал пользователя (API, менеджер, админка,
+        # shell), в базу email попадает только в нижнем регистре.
+        if self.email:
+            self.email = self.email.lower()
+        super().save(*args, **kwargs)
+
     @property
     def roles(self):
         """Role names of the user, e.g. ['landlord', 'tenant'].

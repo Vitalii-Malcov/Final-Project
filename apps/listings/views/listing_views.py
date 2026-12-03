@@ -1,6 +1,7 @@
 from functools import cached_property
 
-from django.db.models import Q
+from django.db import transaction
+from django.db.models import ProtectedError, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiExample, OpenApiResponse, extend_schema, extend_schema_view
@@ -81,7 +82,7 @@ class ListingObjectMixin:
 
     def get_object(self):
         obj = get_object_or_404(self.get_queryset(), pk=self.kwargs['pk'])
-        if not obj.is_active and obj.owner_id != self.request.user.id:
+        if not obj.is_public and obj.owner_id != self.request.user.id:
             raise Http404
         # Object permissions (IsOwnerOrReadOnly) are checked AFTER hiding: otherwise for
         # an inactive listing of someone else 403 would be returned instead of 404.
@@ -98,7 +99,7 @@ OPTIONAL_JWT = [{}, {'jwtAuth': []}]
         tags=[TAG_LISTINGS],
         summary='Search and list active listings',
         description=(
-            'Public list of **active** listings with filtering, keyword search, sorting and pagination. '
+            'Public list of **active** listings (listings of deactivated landlords are not shown) with filtering, keyword search, sorting and pagination. '
             'No token is needed. All filters are optional and can be combined. Invalid filter values '
             'return 400. A keyword search on the first page is saved to the search history '
             '(and counted for popular searches when a token is sent).'
@@ -185,7 +186,8 @@ class ListingListCreateView(ListCreateAPIView):
         tags=[TAG_LISTINGS],
         summary='Get a listing',
         description=(
-            'Public listing card. Inactive listings are visible only to their owner; everyone else gets 404. '
+            'Public listing card. Inactive listings, and listings of a deactivated landlord, are visible only '
+            'to their owner; everyone else gets 404. '
             'If a signed-in user (not the owner) opens the card, the view is recorded and counted in '
             '`views_count` (different users are counted once).'
         ),
@@ -257,7 +259,8 @@ class ListingDetailView(ListingObjectMixin, RetrieveUpdateDestroyAPIView):
         # We record EVERY view by an authenticated user, except views by the owner
         # of their own listing. Anonymous views are not recorded.
         user = request.user
-        if user.is_authenticated and listing.owner_id != user.id:
+        # HEAD обрабатывается этим же методом retrieve, но просмотром не является: пишем только GET.
+        if request.method == 'GET' and user.is_authenticated and listing.owner_id != user.id:
             ListingView.objects.create(listing=listing, user=user)
             # The counter in the response counts different people: we re-read it so that it includes this view.
             listing = stats_queryset().get(pk=listing.pk)
@@ -278,12 +281,24 @@ class ListingDetailView(ListingObjectMixin, RetrieveUpdateDestroyAPIView):
         # must not be erased together with the listing. Such a listing is taken off publication
         # via toggle-status (is_active=False): bookings and history are kept.
         # State conflict -> 409. The same protection in the DB is held by on_delete=PROTECT.
-        if listing.bookings.exists():
-            return Response(
-                {'detail': 'Cannot delete a listing with bookings. Deactivate it via toggle-status instead.'},
-                status=status.HTTP_409_CONFLICT,
-            )
-        listing.delete()
+        has_bookings = Response(
+            {'detail': 'Cannot delete a listing with bookings. Deactivate it via toggle-status instead.'},
+            status=status.HTTP_409_CONFLICT,
+        )
+        try:
+            with transaction.atomic():
+                # Блокируем строку объявления: тот же порядок, что в bookings.services.create_booking
+                # (сначала объявление, потом брони). Параллельное создание брони ждёт нас и после
+                # удаления получит контролируемый 400 «listing not found», а не потеряет данные.
+                locked = Listing.objects.select_for_update().filter(pk=listing.pk).first()
+                if locked is None:  # его уже удалил параллельный запрос
+                    raise Http404
+                if locked.bookings.exists():
+                    return has_bookings
+                locked.delete()
+        except ProtectedError:
+            # Бронь успела появиться между проверкой и DELETE: PROTECT в БД не даёт её стереть.
+            return has_bookings
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

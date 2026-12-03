@@ -154,7 +154,7 @@ class Booking(UUIDv7Model, TimeStampedModel):
         if self.listing_id:
             if self.listing.owner_id == self.tenant_id:
                 errors['listing'] = 'You cannot book your own listing.'
-            elif self._state.adding and not self.listing.is_active:
+            elif self._state.adding and not self.listing.is_public:  # скрыто или владелец деактивирован
                 errors['listing'] = 'Listing not found or not available for booking.'
 
         if check_overlap and not errors and self.listing_id and self.start_date and self.end_date:

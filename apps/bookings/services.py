@@ -69,7 +69,12 @@ def create_booking(tenant, validated_data):
         # Lock on the listing: creating and confirming bookings of this listing
         # are queued up instead of running at the same time. The listing is
         # re-read under the lock: price and activity may have changed.
-        listing = lock_listing(validated_data['listing'].pk)
+        try:
+            listing = lock_listing(validated_data['listing'].pk)
+        except Listing.DoesNotExist:
+            # Объявление удалили между проверкой сериализатора и блокировкой: тот же 400,
+            # что и для несуществующего id (формат как у PrimaryKeyRelatedField).
+            raise serializers.ValidationError({'listing': ['Listing not found or not available for booking.']})
 
         booking = Booking(
             listing=listing,
@@ -174,10 +179,13 @@ def cancel_booking(booking_id, tenant):
             booking, BookingStatus.CANCELLED,
             f'A booking with status "{booking.status}" cannot be cancelled.',
         )
-        # Cancelling is allowed no later than N days before check-in (N from .env, default 1).
-        # The cancellation_deadline property = start_date - N days. We compare with "today"
-        # in Berlin time: on the deadline day cancelling is still allowed, on the next day it is not.
-        if timezone.localdate() > booking.cancellation_deadline:
+        # Срок отмены (N дней до заезда, N из .env, по умолчанию 1) действует ТОЛЬКО для
+        # подтверждённой брони: арендодатель уже держит даты и мог отказать другим.
+        # Pending-заявку можно отозвать в любой момент, в том числе просроченную: даты
+        # она не занимает, арендодатель ничего не потеряет.
+        # cancellation_deadline = start_date - N дней; сравниваем с «сегодня» по Берлину:
+        # в день дедлайна отмена ещё возможна, на следующий день уже нет.
+        if booking.status == BookingStatus.CONFIRMED and timezone.localdate() > booking.cancellation_deadline:
             raise BookingConflict(
                 f'Cancellation deadline has passed (last day to cancel: {booking.cancellation_deadline}).'
             )

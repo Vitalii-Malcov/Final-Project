@@ -89,7 +89,7 @@ class ReviewCreateTests(ReviewTestBase):
         self.assertEqual(self.post(user).status_code, 403)       # did not stay at our listing
         self.assertEqual(self.post(user, listing=other).status_code, 201)
 
-    def test_one_review_per_listing(self):
+    def test_one_review_per_stay(self):
         self.assertEqual(self.post(self.guest).status_code, 201)
         response = self.post(self.guest, {'rating': 1, 'comment': 'second attempt'})
         self.assertEqual(response.status_code, 409)

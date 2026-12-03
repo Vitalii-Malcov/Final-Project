@@ -6,11 +6,12 @@ from apps.core.models import UUIDv7Model
 
 
 class SearchQuery(UUIDv7Model):
-    """Search history: one keyword = one row.
+    """Search history: one search = one row.
 
-    "Popular queries" are computed as GROUP BY keyword + COUNT, so
-    keyword needs an index. The word is stored in lower case so that "Berlin"
-    and "berlin" fall into one group.
+    В keyword хранится ВСЯ поисковая фраза целиком ("berlin balkon"), а не отдельные слова.
+    Фраза нормализуется: нижний регистр и один пробел между словами. "Popular queries" считаются
+    как GROUP BY keyword + COUNT по нормализованным фразам, поэтому keyword нужен индекс,
+    а "Berlin  Balkon" и "berlin balkon" попадают в одну группу.
     """
 
     keyword = models.CharField(max_length=255, db_index=True)

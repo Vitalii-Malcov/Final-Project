@@ -108,6 +108,16 @@ class BookingCreateTests(BookingTestBase):
         self.assertNotIn('email', body['tenant'])
         self.assertEqual(body['listing']['id'], str(self.listing.pk))
 
+    def test_max_price_and_max_nights_do_not_overflow_total_price(self):
+        # 99 999 999.99 x 365 ночей = 36 499 999 996.35: 13 цифр, раньше max_digits=12 давал 500.
+        listing = make_listing(self.landlord, price=Decimal('99999999.99'))
+        response = self.create(1, 366, listing=listing)
+        self.assertEqual(response.status_code, 201)
+        body = response.json()
+        self.assertEqual((body['nights'], body['total_price']), (365, '36499999996.35'))
+        fetched = client_for(self.tenant).get(f'{BOOKINGS}{body["id"]}/')
+        self.assertEqual((fetched.status_code, fetched.json()['total_price']), (200, '36499999996.35'))
+
     def test_total_price_is_not_taken_from_body_and_is_frozen(self):
         body = client_for(self.tenant).post(
             BOOKINGS, {'listing': str(self.listing.pk), 'start_date': day(10), 'end_date': day(12),
@@ -215,6 +225,19 @@ class BookingConfirmRejectTests(BookingTestBase):
         response = self.confirm(booking)
         self.assertEqual((response.status_code, response.json()['status']), (200, 'confirmed'))
 
+    def test_landlord_can_reject_expired_pending(self):
+        expired = make_booking(self.listing, self.tenant, -2, 2)
+        self.assertTrue(expired.is_expired)
+        response = self.reject(expired)
+        self.assertEqual((response.status_code, response.json()['status']), (200, 'rejected'))
+
+    def test_cannot_confirm_expired_pending(self):
+        expired = make_booking(self.listing, self.tenant, -2, 2)
+        response = self.confirm(expired)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()['detail'], 'Booking request has expired.')
+        self.assertEqual(self.status_of(expired), 'pending')
+
     def test_confirm_auto_rejects_overlapping_pending_only(self):
         main = make_booking(self.listing, self.tenant, 10, 15)
         overlapping = make_booking(self.listing, self.tenant2, 12, 18)
@@ -315,20 +338,36 @@ class BookingCancelTests(BookingTestBase):
 
     @override_settings(BOOKING_CANCELLATION_DEADLINE_DAYS=1)
     def test_deadline_boundary(self):
+        # Срок отмены действует только для подтверждённой брони.
         # Check-in tomorrow, deadline "today": the last allowed day, cancelling is still possible.
-        self.assertEqual(self.cancel(make_booking(self.listing, self.tenant, 1, 3)).status_code, 200)
+        self.assertEqual(
+            self.cancel(make_booking(self.listing, self.tenant, 1, 3, BookingStatus.CONFIRMED)).status_code, 200)
         # Check-in today, deadline yesterday: too late.
-        late = make_booking(self.listing, self.tenant, 0, 2)
+        late = make_booking(self.listing, self.tenant, 0, 2, BookingStatus.CONFIRMED)
         response = self.cancel(late)
         self.assertEqual(response.status_code, 409)
         self.assertIn('deadline', response.json()['detail'])
         late.refresh_from_db()
-        self.assertEqual(late.status, 'pending')
+        self.assertEqual(late.status, 'confirmed')
 
     @override_settings(BOOKING_CANCELLATION_DEADLINE_DAYS=5)
     def test_deadline_is_configurable(self):
-        self.assertEqual(self.cancel(make_booking(self.listing, self.tenant, 5, 8)).status_code, 200)
-        self.assertEqual(self.cancel(make_booking(self.listing, self.tenant, 4, 8)).status_code, 409)
+        confirmed = BookingStatus.CONFIRMED
+        self.assertEqual(self.cancel(make_booking(self.listing, self.tenant, 5, 8, confirmed)).status_code, 200)
+        self.assertEqual(self.cancel(make_booking(self.listing, self.tenant, 4, 8, confirmed)).status_code, 409)
+
+    @override_settings(BOOKING_CANCELLATION_DEADLINE_DAYS=5)
+    def test_pending_ignores_cancellation_deadline(self):
+        # Pending-заявку можно отозвать, даже когда срок отмены для confirmed уже прошёл.
+        pending = make_booking(self.listing, self.tenant, 2, 5)
+        self.assertEqual(self.cancel(pending).status_code, 200)
+
+    def test_tenant_can_withdraw_expired_pending(self):
+        # Заезд уже наступил, ответа не было: заявка просрочена, но арендатор вправе её отозвать.
+        expired = make_booking(self.listing, self.tenant, -2, 2)
+        self.assertTrue(expired.is_expired)
+        response = self.cancel(expired)
+        self.assertEqual((response.status_code, response.json()['status']), (200, 'cancelled'))
 
     def test_cannot_cancel_finished_or_ongoing(self):
         self.assertEqual(self.cancel(make_booking(self.listing, self.tenant, -10, -7, BookingStatus.CONFIRMED)).status_code, 409)

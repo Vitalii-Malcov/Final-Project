@@ -83,7 +83,9 @@ if env.bool('MYSQL', default=True):
             'PORT': env('MYSQL_PORT', default='3306'),
             'OPTIONS': {
                 'charset': 'utf8mb4',  # full UTF-8 (Cyrillic, emoji in reviews)
-                'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",  # an error instead of silently truncating data
+                # Добавляем строгий режим к стандартным режимам сервера (ONLY_FULL_GROUP_BY,
+                # NO_ZERO_DATE и др.), а не заменяем их: ошибка вместо тихого усечения данных.
+                'init_command': "SET sql_mode=CONCAT_WS(',', @@sql_mode, 'STRICT_TRANS_TABLES')",
             },
         }
     }
@@ -209,6 +211,11 @@ SIMPLE_JWT = {
 
 # Cancellation deadline: no later than N days before check-in.
 BOOKING_CANCELLATION_DEADLINE_DAYS = env.int('BOOKING_CANCELLATION_DEADLINE_DAYS', default=1)
+# Отрицательное значение сдвинуло бы дедлайн ПОСЛЕ заезда: понятная ошибка конфигурации при старте.
+if BOOKING_CANCELLATION_DEADLINE_DAYS < 0:
+    raise ImproperlyConfigured(
+        f'BOOKING_CANCELLATION_DEADLINE_DAYS must be 0 or greater, got {BOOKING_CANCELLATION_DEADLINE_DAYS}.'
+    )
 
 # --- Produktion: HTTPS hinter Nginx (AWS EC2) --------------------------------
 # USE_HTTPS=True nur auf dem Server setzen. Lokal bleibt der Wert False, damit

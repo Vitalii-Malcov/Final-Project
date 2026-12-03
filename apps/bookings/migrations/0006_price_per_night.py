@@ -3,8 +3,10 @@ from django.db.models import Q
 
 
 def total_to_per_night(apps, schema_editor):
-    # Old bookings hold the total for the whole period. Price per night = total / number of nights
-    # (divides evenly: the total was computed as price x nights).
+    # Old bookings hold the total for the whole period. Price per night = total / number of nights.
+    # Деление возвращает исходную цену за ночь ТОЛЬКО если сумма была посчитана этим приложением
+    # как price x nights; для сумм, введённых иным способом, результат может быть неточным.
+    # (Код применённой миграции не меняем, исправлен только комментарий.)
     Booking = apps.get_model('bookings', 'Booking')
     for booking in Booking.objects.all():
         nights = (booking.end_date - booking.start_date).days

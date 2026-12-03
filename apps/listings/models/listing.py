@@ -21,8 +21,13 @@ class ListingQuerySet(models.QuerySet):
     """Reusable query "pieces": Listing.objects.active().with_stats()."""
 
     def active(self):
-        """Only visible listings (is_active=True)."""
-        return self.filter(is_active=True)
+        """Только публично видимые объявления: активные и с активным владельцем.
+
+        Объявления деактивированного арендодателя скрываются условием owner__is_active, а НЕ
+        изменением Listing.is_active: после повторной активации пользователя объявления,
+        которые были активны, снова видны, а скрытые владельцем остаются скрытыми.
+        """
+        return self.filter(is_active=True, owner__is_active=True)
 
     def with_stats(self):
         """Adds views_count, reviews_count, avg_rating to every listing.
@@ -105,6 +110,11 @@ class Listing(UUIDv7Model, TimeStampedModel):
     is_active = models.BooleanField(default=True)
 
     objects = ListingQuerySet.as_manager()
+
+    @property
+    def is_public(self):
+        """Видно ли объявление всем: оно активно и его владелец не деактивирован."""
+        return self.is_active and self.owner.is_active
 
     class Meta:
         db_table = 'listings'
