@@ -1,0 +1,7 @@
+[
+  {
+    "Notification": { "NotificationType": "ACTUAL", "ComparisonOperator": "GREATER_THAN",
+                      "Threshold": 0.01, "ThresholdType": "ABSOLUTE_VALUE" },
+    "Subscribers": [ { "SubscriptionType": "EMAIL", "Address": "YOUR_EMAIL" } ]
+  }
+]

@@ -1,0 +1,8 @@
+{
+  "BudgetName": "rental-credit-consumption",
+  "BudgetType": "COST",
+  "TimeUnit": "MONTHLY",
+  "BudgetLimit": { "Amount": "35", "Unit": "USD" },
+  "CostTypes": { "IncludeCredit": false, "IncludeRefund": false, "IncludeTax": true,
+                 "IncludeSubscription": true, "IncludeSupport": true, "UseBlended": false }
+}

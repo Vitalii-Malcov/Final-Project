@@ -1,0 +1,8 @@
+{
+  "BudgetName": "rental-cash-any-charge",
+  "BudgetType": "COST",
+  "TimeUnit": "MONTHLY",
+  "BudgetLimit": { "Amount": "0.01", "Unit": "USD" },
+  "CostTypes": { "IncludeCredit": true, "IncludeRefund": true, "IncludeTax": true,
+                 "IncludeSubscription": true, "IncludeSupport": true, "UseBlended": false }
+}

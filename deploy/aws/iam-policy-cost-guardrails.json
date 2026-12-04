@@ -1,0 +1,90 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "NoNewComputeOrDatabases",
+      "Effect": "Deny",
+      "Action": [
+        "ec2:RunInstances",
+        "ec2:CreateLaunchTemplate",
+        "ec2:CreateLaunchTemplateVersion",
+        "autoscaling:CreateAutoScalingGroup",
+        "autoscaling:CreateLaunchConfiguration",
+        "rds:CreateDBInstance",
+        "rds:CreateDBInstanceReadReplica",
+        "rds:CreateDBCluster",
+        "rds:RestoreDBInstanceFromDBSnapshot",
+        "rds:RestoreDBInstanceToPointInTime",
+        "rds:RestoreDBInstanceFromS3"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "NoResizeOrCreditUnlimited",
+      "Effect": "Deny",
+      "Action": [
+        "ec2:ModifyInstanceAttribute",
+        "ec2:ModifyInstanceCreditSpecification",
+        "ec2:ModifyVolume",
+        "ec2:CreateVolume",
+        "rds:ModifyDBInstance",
+        "rds:ModifyDBCluster"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "NoExtraIpsAndPaidNetworking",
+      "Effect": "Deny",
+      "Action": [
+        "ec2:AllocateAddress",
+        "ec2:CreateNatGateway",
+        "ec2:CreateVpcEndpoint",
+        "ec2:CreateTransitGateway",
+        "ec2:CreateVpnConnection",
+        "elasticloadbalancing:CreateLoadBalancer"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "NoCommitmentsAndPaidSideServices",
+      "Effect": "Deny",
+      "Action": [
+        "ec2:PurchaseReservedInstancesOffering",
+        "rds:PurchaseReservedDBInstancesOffering",
+        "savingsplans:CreateSavingsPlan",
+        "kms:CreateKey",
+        "s3:CreateBucket",
+        "secretsmanager:CreateSecret",
+        "logs:CreateLogGroup",
+        "cloudwatch:PutMetricAlarm",
+        "cloudwatch:PutDashboard",
+        "ec2:MonitorInstances",
+        "ce:*",
+        "support:*",
+        "organizations:*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "NoPlanUpgradeForThisUser",
+      "Effect": "Deny",
+      "Action": [
+        "freetier:UpgradeAccountPlan"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "NeverDeleteDataOrBackups",
+      "Effect": "Deny",
+      "Action": [
+        "rds:DeleteDBInstance",
+        "rds:DeleteDBSnapshot",
+        "rds:DeleteDBClusterSnapshot",
+        "ec2:TerminateInstances",
+        "ec2:DeleteVolume",
+        "ec2:ReleaseAddress"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
