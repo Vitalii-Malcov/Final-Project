@@ -27,7 +27,15 @@ echo "==> Version $VERSION wird zu $HOST hochgeladen"
 ssh_run() { ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$HOST" "$@"; }
 
 ssh_run "rm -rf ~/'$INCOMING' && mkdir -p ~/'$INCOMING'"
-git archive --format=tar HEAD | ssh_run "tar -xf - -C ~/'$INCOMING'"
+# core.autocrlf=false: unter Windows liefert "git archive" sonst CRLF-Dateien (ein \r am Ende von
+# "image: nginx:..." machte den Image-Namen ungültig). Der Server braucht exakt die Bytes des Commits.
+git -c core.autocrlf=false archive --format=tar HEAD | ssh_run "tar -xf - -C ~/'$INCOMING'"
+# Gegenprobe auf dem Server: keine CR-Zeichen in den Dateien, die deploy.sh/Docker parsen.
+CR_COUNT="$(ssh_run "cd ~/'$INCOMING' && cat docker-compose.ec2.yml Dockerfile deploy/*.sh | tr -cd '\r' | wc -c" | tr -d '[:space:]')"
+if [ "${CR_COUNT:-x}" != "0" ]; then
+  echo "CRLF im hochgeladenen Archiv gefunden (CR=$CR_COUNT): Abbruch, nichts umgeschaltet." >&2
+  exit 1
+fi
 ssh_run "echo '$VERSION' > ~/'$INCOMING'/VERSION"
 
 # Auf dem Server das Skript der NEUEN Version ausführen; Optionen werden durchgereicht.

@@ -110,7 +110,7 @@ dann erneut mit --allow-migrations starten. Es wurde nichts verändert." 2
   # Образы берём из compose-файла НОВОЙ версии (compose в APP_DIR ещё старый); при ошибке
   # ничего не переключено.
   local img
-  for img in $(grep -hE '^[[:space:]]+image: (nginx|certbot/certbot):' "$INCOMING/docker-compose.ec2.yml" | awk '{print $2}' | sort -u); do
+  for img in $(grep -hE '^[[:space:]]+image: (nginx|certbot/certbot):' "$INCOMING/docker-compose.ec2.yml" | tr -d '\r' | awk '{print $2}' | sort -u); do
     docker pull "$img" || die "Image $img nicht ladbar; nichts wurde umgeschaltet."
   done
 
