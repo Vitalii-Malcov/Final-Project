@@ -1,12 +1,14 @@
 from decimal import Decimal
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
+from django.db.migrations.executor import MigrationExecutor
 from rest_framework.test import APIClient
 
 from apps.bookings.choices.statuses import BookingStatus
 from apps.core.tests import (
     API,
     BaseAPITestCase,
+    BaseAPITransactionTestCase,
     client_for,
     make_booking,
     make_listing,
@@ -471,6 +473,21 @@ class SearchHistoryTests(BaseAPITestCase):
         self.assertEqual((entry.keyword, entry.price_min, entry.price_max), ('balkon', 0, Decimal('150.50')))
         self.assertEqual((entry.rooms_min, entry.rooms_max, entry.housing_type), (1, 3, 'apartment,house'))
 
+    def test_head_and_healthcheck_requests_are_not_saved(self):
+        APIClient().head(f'{LISTINGS}?search=balkon&city=berlin')
+        APIClient().get(f'{LISTINGS}?page_size=1')   # the production healthcheck URL: no criteria
+        self.assertEqual(SearchQuery.objects.count(), 0)
+
+    def test_anonymous_filter_search_is_saved_without_user(self):
+        APIClient().get(f'{LISTINGS}?housing_type=House,apartment&price_min=10')
+        entry = SearchQuery.objects.get()
+        self.assertEqual((entry.user, entry.housing_type, entry.price_min), (None, 'house,apartment', 10))
+
+    def test_other_users_filters_are_not_visible(self):
+        client_for(self.owner).get(f'{LISTINGS}?city=secret-city')
+        response = client_for(self.tenant).get(f'{LISTINGS}searches/my/')
+        self.assertEqual(response.json()['results'], [])
+
     def test_next_pages_of_filter_search_are_not_saved(self):
         APIClient().get(f'{LISTINGS}?city=berlin&page=2')
         self.assertEqual(SearchQuery.objects.count(), 0)
@@ -546,3 +563,35 @@ class SearchHistoryTests(BaseAPITestCase):
         SearchQuery.objects.create(keyword='berlin', user=self.tenant)  # a repeat by the same person is not counted
         SearchQuery.objects.create(keyword='berlin')                    # an anonymous one does not count towards popularity
         self.assertEqual(APIClient().get(f'{LISTINGS}searches/popular/').json(), [{'keyword': 'berlin', 'count': 2}])
+
+
+class SearchHistoryMigrationRollbackTests(BaseAPITransactionTestCase):
+    """Rolling migration 0005 back must not destroy search filters; migrating forward restores them."""
+
+    def migrate_to(self, target):
+        executor = MigrationExecutor(connection)
+        executor.migrate([target])
+        return executor.loader.project_state([target]).apps
+
+    def tearDown(self):
+        # Always return the test database to the latest schema for the other tests.
+        MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
+
+    def test_rollback_archives_filters_and_forward_restores_them(self):
+        user = make_user('searcher@example.com')
+        SearchQuery.objects.create(keyword='', city='berlin', user=user)
+        SearchQuery.objects.create(keyword='balkon', city='munich', rooms_min=2, housing_type='apartment,house')
+        SearchQuery.objects.create(keyword='plain')
+
+        old_apps = self.migrate_to(('listings', '0004_text_max_length'))
+        OldSearchQuery = old_apps.get_model('listings', 'SearchQuery')
+        self.assertEqual(sorted(OldSearchQuery.objects.values_list('keyword', flat=True)), ['balkon', 'plain'])
+        with connection.cursor() as cursor:  # the archive holds both rows that had filters
+            cursor.execute('SELECT keyword, city FROM search_history_filters_archive ORDER BY keyword')
+            self.assertEqual(list(cursor.fetchall()), [('', 'berlin'), ('balkon', 'munich')])
+
+        self.migrate_to(('listings', '0005_search_history_filters'))
+        rows = {(q.keyword, q.city, q.rooms_min, q.housing_type) for q in SearchQuery.objects.all()}
+        self.assertEqual(rows, {('', 'berlin', None, None), ('balkon', 'munich', 2, 'apartment,house'),
+                                ('plain', None, None, None)})
+        self.assertNotIn('search_history_filters_archive', connection.introspection.table_names())
