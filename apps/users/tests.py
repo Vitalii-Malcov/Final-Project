@@ -1,6 +1,7 @@
-from unittest import mock
+from unittest import mock, skipUnless
 
 from django.conf import settings
+from django.db import connection
 from django.contrib.auth.models import Group
 from django.test import override_settings
 from rest_framework.throttling import SimpleRateThrottle
@@ -317,6 +318,14 @@ class ThrottlingTests(BaseAPITestCase):
         self.assertEqual(self.login('Rate@example.com').status_code, 429)
         make_user('other@example.com')
         self.assertEqual(self.login('other@example.com').status_code, 200)  # another address is not affected
+
+    @skipUnless(connection.vendor == 'mysql', 'accent-insensitive matching is a MySQL collation property')
+    def test_accent_variants_of_an_email_share_the_account_limit(self):
+        # MySQL's collation treats "rate@" and "ráte@" as the same account; the limit must follow the account.
+        with mock.patch.dict(SimpleRateThrottle.THROTTLE_RATES, {'login_ip': '1000/min'}):
+            for variant in ['rate@example.com', 'ráte@example.com', 'râte@example.com', 'rãte@example.com'] * 3:
+                self.login(variant, 'wrong')
+            self.assertEqual(self.login('rate@example.com').status_code, 429)
 
     def test_login_without_usable_email_is_not_limited_by_email(self):
         # The IP limit is raised so that only the email limit is under test.

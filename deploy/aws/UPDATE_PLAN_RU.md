@@ -20,9 +20,19 @@
 6. Проверить `showmigrations bookings listings` на сервере: `0007` и `0005` отмечены `[X]`.
 
 ## Откат
-- **Предпочтительно:** восстановление из снимка шага 2 вместе с возвратом образа `:rollback` (`deploy/rollback.sh`). Потеряются данные, созданные после снимка.
-- **Без снимка:** сначала схема, потом образ: `docker compose exec web python manage.py migrate listings 0004` (фильтры копируются в `search_history_filters_archive`), `migrate bookings 0006` (колонка `cancelled_by` удаляется: кто отменил, не восстановить), затем `bash deploy/rollback.sh`.
-- Повторное обновление после такого отката: `migrate` вернёт фильтры из архива; `cancelled_by` у отменённых броней станет `tenant`.
+
+`deploy.sh --allow-migrations` записывает в `~/Final-Project.rollback/STATE` строку `MIGRATIONS=applied`, и `rollback.sh` (`do_rollback` в `deploy/lib.sh`) с ней **всегда отказывается** откатывать образ, даже после отката схемы. Это защита от запуска старого кода на новой схеме; снять её может только человек, после того как схема приведена в соответствие. Последовательность ниже получена чтением скриптов и **на сервере не проверялась**: перед применением прогнать по шагам в тестовой копии или осознанно принять риск.
+
+**Вариант A: откат схемы миграциями (данные сохраняются, кроме `cancelled_by`).**
+1. Остановить web, чтобы новый код не работал на изменяющейся схеме: `docker compose stop web`.
+2. Выполнить откат НОВЫМ образом (он ещё `:latest`, только в нём есть файлы миграций 0007 и 0005): `docker compose run --rm --no-deps web python manage.py migrate listings 0004` и `... migrate bookings 0006`. Фильтры поиска копируются в `search_history_filters_archive`, колонка `cancelled_by` удаляется (кто отменил, не восстановить).
+3. Сознательно снять защиту: `sed -i 's/^MIGRATIONS=.*/MIGRATIONS=none/' ~/Final-Project.rollback/STATE`.
+4. `bash deploy/rollback.sh` (вернёт код и образ `:rollback`, проверит healthcheck и сайт).
+5. Повторное обновление позже: `migrate` вернёт фильтры из архива; `cancelled_by` у отменённых броней станет `tenant`.
+
+**Вариант B: восстановление RDS из снимка шага 2.** Восстановление создаёт НОВЫЙ экземпляр с новым адресом: поправить `MYSQL_HOST` в `.env.production` (файл не трогаем в репозитории), затем так же выставить `MIGRATIONS=none` в STATE и выполнить `bash deploy/rollback.sh`. Данные, созданные после снимка, теряются.
+
+Если после шагов `rollback.sh` не вернул сайт: `docker compose logs web`, при необходимости вариант B.
 
 ## Лимиты
 Nginx уже ограничивает вход (5/мин, burst 5) строже Django (10/мин на email, 30/мин на IP). Для демонстрации 429 в Swagger на сервере сработает Nginx раньше (ответ Nginx без JSON и без `Retry-After` из DRF); показывать формат ответа Django лучше локально.
