@@ -779,4 +779,3 @@ class ConcurrentCancelTests(BaseAPITransactionTestCase):
             # Dates really are free afterwards.
             self.assertFalse(Booking.objects.filter(listing=self.listing, status=BookingStatus.CONFIRMED)
                              .overlapping(day_to_date(start), day_to_date(start + 3)).exists())
-
