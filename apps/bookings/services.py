@@ -131,9 +131,12 @@ def confirm_booking(booking_id, landlord):
         )
         if booking.is_expired:
             raise BookingConflict('Booking request has expired.')
-        # A hidden listing (or one of a deactivated owner) cannot be booked. Hiding rejects its pending
-        # requests, so this only catches a request that slipped through. The owner is re-read with a lock:
-        # a plain read could return a stale snapshot of the user row.
+        # A hidden listing (or one of a deactivated owner) cannot be booked, so its pending requests cannot be
+        # confirmed either. They are kept: after the listing is public again they can be confirmed.
+        # The listing row is locked above (toggle-status takes the same lock with its UPDATE). The owner is
+        # re-read with a lock: a plain read could return a stale snapshot of the user row, and deactivation
+        # holds that row until it commits. Lock order listing -> user cannot deadlock: nobody takes the user
+        # row first and then waits for a listing.
         owner_active = get_user_model().objects.select_for_update().filter(
             pk=listing.owner_id, is_active=True).exists()
         if not (listing.is_active and owner_active):

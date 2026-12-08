@@ -2,7 +2,7 @@ import threading
 from datetime import timedelta
 from decimal import Decimal
 
-from django.db import connections
+from django.db import connections, transaction
 from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -26,6 +26,10 @@ BOOKINGS = f'{API}bookings/'
 
 def day(offset):
     return (timezone.localdate() + timedelta(days=offset)).isoformat()
+
+
+def day_to_date(offset):
+    return timezone.localdate() + timedelta(days=offset)
 
 
 def url(booking, action=''):
@@ -54,6 +58,26 @@ class BookingAdvanceLimitTests(BookingTestBase):
 
     def test_check_in_exactly_at_the_limit_is_201(self):
         self.assertEqual(self.create(365, 367).status_code, 201)
+
+    def test_boundary_364_365_366_days(self):
+        for offset, expected in ((364, 201), (365, 201), (366, 400)):
+            with self.subTest(days_ahead=offset):
+                listing = make_listing(self.landlord, title=f'Listing {offset}')
+                self.assertEqual(self.create(offset, offset + 2, listing=listing).status_code, expected)
+
+    def test_limit_applies_to_the_service_path_too(self):
+        # The service validates with full_clean() as well, not only the serializer.
+        from rest_framework.exceptions import ValidationError
+        from apps.bookings import services
+        with self.assertRaises(ValidationError) as ctx:
+            services.create_booking(self.tenant, {
+                'listing': self.listing, 'start_date': day_to_date(366), 'end_date': day_to_date(368)})
+        self.assertIn('start_date', ctx.exception.detail)
+
+    def test_admin_cannot_create_bookings(self):
+        from apps.bookings.admin import BookingAdmin
+        from django.contrib import admin as django_admin
+        self.assertFalse(BookingAdmin(Booking, django_admin.site).has_add_permission(None))
 
     @override_settings(BOOKING_MAX_ADVANCE_DAYS=30)
     def test_limit_is_configurable(self):
@@ -554,6 +578,8 @@ class ConcurrentConfirmTests(BaseAPITransactionTestCase):
 
 
 class HiddenListingRequestsTests(BookingTestBase):
+    """Hidden listing / deactivated owner: pending requests are kept, confirming them is refused."""
+
     def status_of(self, booking):
         booking.refresh_from_db()
         return booking.status
@@ -562,37 +588,180 @@ class HiddenListingRequestsTests(BookingTestBase):
         return client_for(self.landlord).patch(
             f'{API}listings/{self.listing.pk}/toggle-status/', {'is_active': is_active}, format='json')
 
-    def test_hiding_rejects_pending_and_keeps_confirmed(self):
+    def confirm(self, booking):
+        return client_for(self.landlord).patch(url(booking, 'confirm/'))
+
+    def test_hiding_keeps_pending_and_confirmed(self):
         pending = make_booking(self.listing, self.tenant, 10, 13)
         confirmed = make_booking(self.listing, self.tenant2, 20, 23, BookingStatus.CONFIRMED)
-        other = make_booking(make_listing(self.landlord, title='Other'), self.tenant, 10, 13)
         self.assertEqual(self.toggle(False).status_code, 200)
-        self.assertEqual(self.status_of(pending), 'rejected')
-        self.assertEqual(self.status_of(confirmed), 'confirmed')  # an obligation to the tenant
-        self.assertEqual(self.status_of(other), 'pending')        # other listings are not affected
-
-    def test_showing_again_does_not_touch_bookings(self):
-        self.toggle(False)
-        self.assertEqual(self.toggle(True).status_code, 200)
-        pending = make_booking(self.listing, self.tenant, 10, 13)
-        self.assertEqual(self.toggle(True).status_code, 200)
         self.assertEqual(self.status_of(pending), 'pending')
+        self.assertEqual(self.status_of(confirmed), 'confirmed')
 
-    def test_confirm_on_hidden_listing_is_409(self):
+    def test_confirm_on_hidden_listing_is_409_and_keeps_the_request(self):
         pending = make_booking(self.listing, self.tenant, 10, 13)
-        # Hidden directly in the DB: this is a request that slipped past the automatic rejection.
-        type(self.listing).objects.filter(pk=self.listing.pk).update(is_active=False)
-        response = client_for(self.landlord).patch(url(pending, 'confirm/'))
+        self.toggle(False)
+        response = self.confirm(pending)
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()['detail'], 'Listing is not available for booking.')
         self.assertEqual(self.status_of(pending), 'pending')
 
-    def test_deactivating_owner_rejects_pending_requests(self):
-        second = make_listing(self.landlord, title='Second')
-        pending = [make_booking(self.listing, self.tenant, 10, 13), make_booking(second, self.tenant2, 10, 13)]
+    def test_tenant_can_cancel_and_active_owner_can_reject_on_hidden_listing(self):
+        first = make_booking(self.listing, self.tenant, 10, 13)
+        second = make_booking(self.listing, self.tenant2, 20, 23)
+        self.toggle(False)
+        self.assertEqual(self.cancel_as(first, self.tenant).json()['cancelled_by'], 'tenant')
+        response = client_for(self.landlord).patch(url(second, 'reject/'))
+        self.assertEqual((response.status_code, response.json()['status']), (200, 'rejected'))
+
+    def cancel_as(self, booking, user):
+        return client_for(user).patch(url(booking, 'cancel/'))
+
+    def test_confirm_works_again_after_the_listing_is_public(self):
+        pending = make_booking(self.listing, self.tenant, 10, 13)
+        self.toggle(False)
+        self.assertEqual(self.confirm(pending).status_code, 409)
+        self.toggle(True)
+        response = self.confirm(pending)
+        self.assertEqual((response.status_code, response.json()['status']), (200, 'confirmed'))
+
+    def test_deactivated_owner_blocks_confirm_until_reactivated(self):
+        from apps.bookings import services
+        from apps.users.services import activate_user
+        pending = make_booking(self.listing, self.tenant, 10, 13)
         confirmed = make_booking(self.listing, self.tenant2, 20, 23, BookingStatus.CONFIRMED)
-        foreign = make_booking(make_listing(self.other_landlord), self.tenant, 10, 13)
         deactivate_user(self.landlord)
-        self.assertEqual([self.status_of(b) for b in pending], ['rejected', 'rejected'])
-        self.assertEqual(self.status_of(confirmed), 'confirmed')
-        self.assertEqual(self.status_of(foreign), 'pending')
+        self.assertEqual((self.status_of(pending), self.status_of(confirmed)), ('pending', 'confirmed'))
+        self.landlord.refresh_from_db()
+        with self.assertRaises(services.BookingConflict):
+            services.confirm_booking(pending.pk, self.landlord)
+        self.assertEqual(self.cancel_as(pending, self.tenant).status_code, 200)  # the tenant can still withdraw
+        again = make_booking(self.listing, self.tenant, 10, 13)
+        activate_user(self.landlord)
+        self.assertEqual(self.confirm(again).status_code, 200)
+
+    def test_inactive_owner_cannot_reject_or_cancel(self):
+        pending = make_booking(self.listing, self.tenant, 10, 13)
+        confirmed = make_booking(self.listing, self.tenant2, 20, 23, BookingStatus.CONFIRMED)
+        client = client_for(self.landlord)  # token issued while the account was active
+        deactivate_user(self.landlord)
+        self.assertEqual(client.patch(url(pending, 'reject/')).status_code, 401)
+        self.assertEqual(client.patch(url(confirmed, 'cancel/')).status_code, 401)
+        self.assertEqual((self.status_of(pending), self.status_of(confirmed)), ('pending', 'confirmed'))
+
+
+class ConcurrentVisibilityTests(BaseAPITransactionTestCase):
+    """Confirm against a parallel hide / deactivation, on real transactions (MySQL).
+
+    Deterministic: the "other side" holds its uncommitted change while confirm starts, so confirm has to wait
+    for the lock and must then see the committed state (409), not the stale one.
+    """
+
+    def setUp(self):
+        self.landlord = make_user('landlord@example.com', Role.LANDLORD)
+        self.tenant = make_user('tenant@example.com')
+        self.listing = make_listing(self.landlord)
+        self.pending = make_booking(self.listing, self.tenant, 10, 13)
+
+    def confirm_in_thread(self, holder):
+        """Starts confirm in a thread while `holder` (running in this thread's open transaction) holds a lock."""
+        result = {}
+
+        def worker():
+            try:
+                result['code'] = client_for(self.landlord).patch(url(self.pending, 'confirm/')).status_code
+            finally:
+                connections.close_all()
+
+        with transaction.atomic():
+            holder()
+            thread = threading.Thread(target=worker)
+            thread.start()
+            thread.join(timeout=1.0)  # confirm is blocked on the lock and cannot finish yet
+            self.assertTrue(thread.is_alive())
+        thread.join(timeout=20)
+        return result['code']
+
+    def test_confirm_waiting_for_hide_gets_409(self):
+        def hide():
+            type(self.listing).objects.filter(pk=self.listing.pk).update(is_active=False)
+        # Take the row lock the way toggle-status does: a locking UPDATE.
+        self.assertEqual(self.confirm_in_thread(hide), 409)
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, 'pending')
+
+    def test_confirm_waiting_for_owner_deactivation_gets_409(self):
+        def deactivate():
+            type(self.landlord).objects.filter(pk=self.landlord.pk).update(is_active=False)
+        self.assertEqual(self.confirm_in_thread(deactivate), 409)
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, 'pending')
+
+    def test_confirm_wins_when_it_runs_first(self):
+        self.assertEqual(client_for(self.landlord).patch(url(self.pending, 'confirm/')).status_code, 200)
+        client_for(self.landlord).patch(f'{API}listings/{self.listing.pk}/toggle-status/', {'is_active': False},
+                                        format='json')
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, 'confirmed')  # hiding does not touch a confirmed booking
+
+
+class ConcurrentCancelTests(BaseAPITransactionTestCase):
+    """Cancel races on real transactions: the booking row lock decides, the loser gets a clean 409."""
+
+    def setUp(self):
+        self.landlord = make_user('landlord@example.com', Role.LANDLORD)
+        self.tenant = make_user('tenant@example.com')
+        self.tenant2 = make_user('tenant2@example.com')
+        self.listing = make_listing(self.landlord)
+
+    def run_parallel(self, *calls):
+        barrier, results = threading.Barrier(len(calls)), {}
+
+        def worker(name, call):
+            try:
+                barrier.wait()
+                results[name] = call()
+            finally:
+                connections.close_all()
+
+        threads = [threading.Thread(target=worker, args=(name, call)) for name, call in calls]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        return results
+
+    def test_tenant_and_owner_cancel_at_the_same_time(self):
+        for round_number in range(5):
+            booking = make_booking(self.listing, self.tenant, 10 + round_number * 5, 12 + round_number * 5,
+                                   BookingStatus.CONFIRMED)
+            results = self.run_parallel(
+                ('tenant', lambda b=booking: client_for(self.tenant).patch(url(b, 'cancel/'))),
+                ('landlord', lambda b=booking: client_for(self.landlord).patch(url(b, 'cancel/'))),
+            )
+            codes = sorted(r.status_code for r in results.values())
+            self.assertEqual(codes, [200, 409], f'round {round_number}: {codes}')
+            winner = next(name for name, r in results.items() if r.status_code == 200)
+            booking.refresh_from_db()
+            # Exactly one cancellation is recorded, and cancelled_by names the side that won.
+            self.assertEqual((booking.status, booking.cancelled_by), ('cancelled', winner))
+
+    def test_cancel_and_new_request_for_the_same_dates(self):
+        for round_number in range(5):
+            start = 100 + round_number * 10
+            booking = make_booking(self.listing, self.tenant, start, start + 3, BookingStatus.CONFIRMED)
+            results = self.run_parallel(
+                ('cancel', lambda b=booking: client_for(self.landlord).patch(url(b, 'cancel/'))),
+                ('create', lambda s=start: client_for(self.tenant2).post(
+                    BOOKINGS, {'listing': str(self.listing.pk), 'start_date': day(s), 'end_date': day(s + 3)},
+                    format='json')),
+            )
+            self.assertEqual(results['cancel'].status_code, 200)
+            # The new request either sees the confirmed booking (409) or the freed dates (201): never a 500.
+            self.assertIn(results['create'].status_code, (201, 409), f'round {round_number}')
+            booking.refresh_from_db()
+            self.assertEqual(booking.status, 'cancelled')
+            # Dates really are free afterwards.
+            self.assertFalse(Booking.objects.filter(listing=self.listing, status=BookingStatus.CONFIRMED)
+                             .overlapping(day_to_date(start), day_to_date(start + 3)).exists())
+

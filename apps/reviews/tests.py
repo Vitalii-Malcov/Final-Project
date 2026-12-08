@@ -1,4 +1,5 @@
 from django.db import IntegrityError, transaction
+from django.test import override_settings
 from rest_framework.test import APIClient
 
 from apps.bookings.choices.statuses import BookingStatus
@@ -108,6 +109,29 @@ class ReviewCreateTests(ReviewTestBase):
         ok = make_listing(self.landlord, title='On time listing')
         make_booking(ok, self.guest, -34, -30, BookingStatus.CONFIRMED)     # ended 30 days ago
         self.assertEqual(self.post(self.guest, listing=ok).status_code, 201)
+
+    def test_review_period_boundaries_by_days_since_check_out(self):
+        # (days since check-out, expected status): the check-out day itself and 29 and 30 days are in time.
+        for days_since, expected in ((0, 201), (29, 201), (30, 201), (31, 409)):
+            with self.subTest(days_since=days_since):
+                listing = make_listing(self.landlord, title=f'Listing {days_since}')
+                stay = make_booking(listing, self.guest, -days_since - 3, -days_since, BookingStatus.CONFIRMED)
+                self.assertEqual(self.post(self.guest, listing=listing).status_code, expected)
+                self.assertEqual(Review.objects.filter(booking=stay).count(), 1 if expected == 201 else 0)
+
+    def test_several_stays_review_the_latest_one_in_time(self):
+        make_booking(self.listing, self.guest, -50, -45, BookingStatus.CONFIRMED)  # expired
+        recent = make_booking(self.listing, self.guest, -20, -15, BookingStatus.CONFIRMED)
+        middle = make_booking(self.listing, self.guest, -35, -29, BookingStatus.CONFIRMED)  # ended 29 days ago
+        self.assertEqual(self.post(self.guest).status_code, 201)   # setUp stay (ended 7 days ago) is the latest
+        self.assertEqual(self.post(self.guest).status_code, 201)   # then the 15-day-old one
+        self.assertEqual(self.post(self.guest).status_code, 201)   # then the 29-day-old one
+        self.assertEqual(self.post(self.guest).status_code, 409)   # the 45-day-old one is out of time
+        self.assertEqual(Review.objects.filter(booking__in=[self.stay, recent, middle]).count(), 3)
+
+    @override_settings(REVIEW_PERIOD_DAYS=5)
+    def test_period_is_configurable(self):
+        self.assertEqual(self.post(self.guest).status_code, 409)   # the setUp stay ended 7 days ago
 
     def test_old_stay_does_not_block_a_recent_one(self):
         make_booking(self.listing, self.guest, -100, -90, BookingStatus.CONFIRMED)  # too old

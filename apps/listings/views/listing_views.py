@@ -27,7 +27,6 @@ from apps.core.openapi import (
 )
 from apps.core.permissions import IsLandlord, IsLandlordOrReadOnly, IsOwnerOrReadOnly
 from apps.listings.models import Listing, ListingView, SearchQuery
-from apps.listings.services import set_listing_active
 from apps.listings.serializers import (
     ListingFilterSerializer,
     ListingSerializer,
@@ -159,6 +158,9 @@ class ListingListCreateView(ListCreateAPIView):
         return response
 
     def _save_search_history(self, request):
+        # HEAD only checks that the URL works (monitoring, link checkers), it is not a search by a person.
+        if request.method == 'HEAD':
+            return
         params = self.filter_params
         # Normalize: lower case and a single space between words, so that
         # "Berlin  Balkon" and "berlin balkon" count as one query. City and district the same way.
@@ -325,7 +327,7 @@ class ListingDetailView(ListingObjectMixin, RetrieveUpdateDestroyAPIView):
     description=(
         'Switches `is_active`. Without a body the current value is inverted. With `{"is_active": false}` '
         'the value is set explicitly, which makes the call safe to repeat. Hidden listings disappear from '
-        'public lists and their pending booking requests are rejected, but confirmed bookings are kept. Only the **owner** (landlord) can do this.'
+        'public lists and cannot be booked or confirmed, but their bookings and pending requests are kept. Only the **owner** (landlord) can do this.'
     ),
     parameters=[LISTING_ID],
     request=ListingToggleStatusSerializer,
@@ -349,8 +351,14 @@ class ListingToggleStatusView(ListingObjectMixin, GenericAPIView):
         serializer = ListingToggleStatusSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         # The explicit value from the body, and if there is no body — the opposite of the current one.
-        # Hiding also rejects the pending requests of this listing (see set_listing_active).
-        set_listing_active(listing, serializer.validated_data.get('is_active', not listing.is_active))
+        listing.is_active = serializer.validated_data.get('is_active', not listing.is_active)
+        # update_fields speeds up the UPDATE, but auto_now fires only for the fields in
+        # this list: without 'updated_at' the modification date would not be updated.
+        # The UPDATE also takes the row lock of the listing, so a parallel confirm_booking
+        # (which locks the same row) sees either the old or the new value, never a mix.
+        # Pending requests are NOT touched: they wait until the listing is public again (confirm is refused
+        # meanwhile), the tenant can withdraw them and the owner can reject them. Confirmed bookings stay too.
+        listing.save(update_fields=['is_active', 'updated_at'])
         return Response(ListingSerializer(listing).data)
 
 
