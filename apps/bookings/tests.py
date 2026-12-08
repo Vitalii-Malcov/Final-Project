@@ -434,6 +434,21 @@ class BookingCancelTests(BookingTestBase):
         response = self.cancel(make_booking(self.listing, self.tenant, 10, 13))
         self.assertEqual(response.json()['cancelled_by'], 'tenant')
 
+    def test_permission_matching_the_side_is_required(self):
+        # A dual-role owner who lost change_booking cannot cancel as a landlord, even with add_booking left.
+        from django.contrib.auth.models import Permission
+        both = make_user('both@example.com', [Role.TENANT, Role.LANDLORD])
+        listing = make_listing(both, title='Dual role listing')
+        booking = make_booking(listing, self.tenant, 10, 13, BookingStatus.CONFIRMED)
+        both.user_permissions.add(Permission.objects.get(codename='add_booking', content_type__app_label='bookings'))
+        for group in both.groups.all():
+            group.permissions.remove(Permission.objects.get(codename='change_booking',
+                                                            content_type__app_label='bookings'))
+        both = type(both).objects.get(pk=both.pk)  # drop the permission cache
+        self.assertEqual(self.cancel(booking, both).status_code, 403)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, 'confirmed')
+
     def test_owner_cancels_confirmed_before_check_in(self):
         booking = make_booking(self.listing, self.tenant, 10, 13, BookingStatus.CONFIRMED)
         response = self.cancel(booking, self.landlord)

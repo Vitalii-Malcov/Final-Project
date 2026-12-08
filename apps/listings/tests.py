@@ -488,6 +488,15 @@ class SearchHistoryTests(BaseAPITestCase):
         response = client_for(self.tenant).get(f'{LISTINGS}searches/my/')
         self.assertEqual(response.json()['results'], [])
 
+    def test_long_city_that_grows_when_lowercased_is_still_saved(self):
+        city = 'İ' * 100  # valid input (100 characters); lower() makes it 200 code points
+        self.assertEqual(APIClient().get(f'{LISTINGS}', {'city': city}).status_code, 200)
+        self.assertEqual(len(SearchQuery.objects.get().city), 100)
+
+    def test_all_housing_types_fit_the_history_column(self):
+        from apps.listings.choices.housing_types import HousingType
+        self.assertLessEqual(len(','.join(HousingType.values)), 100)
+
     def test_next_pages_of_filter_search_are_not_saved(self):
         APIClient().get(f'{LISTINGS}?city=berlin&page=2')
         self.assertEqual(SearchQuery.objects.count(), 0)

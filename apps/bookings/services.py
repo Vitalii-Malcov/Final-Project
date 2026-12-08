@@ -11,7 +11,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers, status
-from rest_framework.exceptions import APIException
+from rest_framework.exceptions import APIException, PermissionDenied
 
 from apps.bookings.choices.statuses import BookingStatus, CancelledBy
 from apps.bookings.models import DATES_TAKEN_CODE, Booking
@@ -191,6 +191,11 @@ def cancel_booking(booking_id, user):
             .values_list('tenant_id', 'listing__owner_id').get()
         )
         cancelled_by = CancelledBy.TENANT if tenant_id == user.pk else CancelledBy.LANDLORD
+        # The view lets in anybody with EITHER permission; the one that matches the side is required here, so
+        # revoking bookings.change_booking from a dual-role owner also stops cancelling as a landlord.
+        needed = 'bookings.add_booking' if cancelled_by == CancelledBy.TENANT else 'bookings.change_booking'
+        if not user.has_perm(needed):
+            raise PermissionDenied('You do not have permission to perform this action.')
 
         # Lock the booking row and re-read it: while we were checking, the owner could
         # have confirmed/rejected the booking, and the status from the first read is stale.

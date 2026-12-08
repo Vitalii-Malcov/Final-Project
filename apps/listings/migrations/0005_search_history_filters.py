@@ -5,6 +5,7 @@ import datetime
 from django.conf import settings
 from django.db import migrations, models
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 
 ARCHIVE_TABLE = 'search_history_filters_archive'
@@ -54,6 +55,8 @@ def restore_filter_searches(apps, schema_editor):
     for row in rows:
         values = dict(zip(ARCHIVE_COLUMNS, row))
         pk, created_at = values.pop('id'), values.pop('created_at')
+        if isinstance(created_at, str):  # SQLite returns text from a raw query
+            created_at = parse_datetime(created_at)
         if created_at is not None and timezone.is_naive(created_at):
             created_at = timezone.make_aware(created_at, datetime.timezone.utc)
         SearchQuery.objects.update_or_create(pk=pk, defaults=values)

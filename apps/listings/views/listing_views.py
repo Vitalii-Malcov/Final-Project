@@ -164,11 +164,13 @@ class ListingListCreateView(ListCreateAPIView):
         params = self.filter_params
         # Normalize: lower case and a single space between words, so that
         # "Berlin  Balkon" and "berlin balkon" count as one query. City and district the same way.
-        def normalize(value):
-            return ' '.join(value.lower().split()) or None
+        def normalize(value, max_length=100):
+            # lower() can lengthen a string ('İ' becomes two characters), so cut to the column size:
+            # a valid request must never fail on the history write.
+            return ' '.join(value.lower().split())[:max_length].rstrip() or None
 
         criteria = {
-            'keyword': normalize(params.get('search', '')) or '',
+            'keyword': normalize(params.get('search', ''), 255) or '',
             'city': normalize(params.get('city', '')),
             'district': normalize(params.get('district', '')),
             # 0 is a real filter value, so presence is checked by key, not by truthiness.
