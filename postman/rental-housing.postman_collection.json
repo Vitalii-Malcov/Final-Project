@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "638b4063-6350-5a60-9690-6f1bdf9d3711",
     "name": "Rental Housing API (Demo und Tests)",
-    "description": "Rental Housing API: positive und negative Szenarien für alle Endpunkte. Reihenfolge: Ordner 0 bis G von oben nach unten (Collection Runner). base_url: lokal http://127.0.0.1:8000/api/v1, AWS https://3-77-211-172.sslip.io/api/v1 (siehe Environments). Tokens und IDs werden automatisch in Collection-Variablen gespeichert. Es stehen keine Passwörter oder Tokens in dieser Datei: das Test-Passwort wird bei jedem Lauf zufällig erzeugt. Die Ordner A-E legen eigene Test-Nutzer (@postman.test) und Test-Inserate an. WICHTIG: Den Lauf mit Zerstörungs-Szenarien nur gegen eine lokale Test-Datenbank ausführen. Gegen AWS nur Ordner F (Demo-Daten, lesend bzw. die dafür vorgesehenen Demo-Konten) verwenden. Für Ordner F: Variablen demo_tenant_email/demo_tenant_password (usw.) lokal auf \"Current value\" setzen.",
+    "description": "Rental Housing API: positive und negative Szenarien für alle Endpunkte. Reihenfolge (Ordner T zuletzt, er verbraucht das Login-Limit einer Test-E-Mail): Ordner 0 bis H und T von oben nach unten (Collection Runner). base_url: lokal http://127.0.0.1:8000/api/v1, AWS https://3-77-211-172.sslip.io/api/v1 (siehe Environments). Tokens und IDs werden automatisch in Collection-Variablen gespeichert. Es stehen keine Passwörter oder Tokens in dieser Datei: das Test-Passwort wird bei jedem Lauf zufällig erzeugt. Die Ordner A-E legen eigene Test-Nutzer (@postman.test) und Test-Inserate an. WICHTIG: Den Lauf mit Zerstörungs-Szenarien nur gegen eine lokale Test-Datenbank ausführen. Gegen AWS nur Ordner F (Demo-Daten, lesend bzw. die dafür vorgesehenen Demo-Konten) verwenden. Für Ordner F: Variablen demo_tenant_email/demo_tenant_password (usw.) lokal auf \"Current value\" setzen.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -5976,15 +5976,16 @@
           }
         },
         {
-          "name": "D37 Vermieter storniert nicht (kein Mieter-Recht): 403",
+          "name": "D37 Vermieter storniert Anfrage (pending): 409 \"Use reject for pending requests.\"",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 403', () => pm.response.to.have.status(403));",
-                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });"
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.test('Hinweis auf reject', () => pm.expect(pm.response.json().detail).to.eql('Use reject for pending requests.'));"
                 ]
               }
             }
@@ -7111,6 +7112,112 @@
             },
             "description": "Die Stornierung nach der Frist zeigt man in Swagger mit einer laufenden Buchung eines Demo-Mieters (siehe DEMO_SCENARIOS_RU.md)."
           }
+        },
+        {
+          "name": "F11 Demo-Inserat fuer die Bewertungsfrist finden",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.variables.get('demo_tenant_email') || !pm.variables.get('demo_tenant_password')) { pm.test.skip('Demo-Zugangsdaten nicht gesetzt (siehe Collection-Beschreibung)'); } else {",
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "const hit = pm.response.json().results.find(x => x.title === 'Quiet studio for the review period demo');",
+                  "pm.test('Demo-Inserat gefunden', () => pm.expect(hit).to.be.an('object'));",
+                  "if (hit) pm.collectionVariables.set('demo_period_listing_id', hit.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/listings/?search=review%20period%20demo&page_size=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "listings",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "review%20period%20demo"
+                },
+                {
+                  "key": "page_size",
+                  "value": "10"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Das Demo-Inserat hat einen Aufenthalt des Demo-Mieters, der vor mehr als 30 Tagen endete und nie bewertet wurde."
+          }
+        },
+        {
+          "name": "F12 Bewertungsfrist abgelaufen: 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.variables.get('demo_tenant_email') || !pm.variables.get('demo_tenant_password')) { pm.test.skip('Demo-Zugangsdaten nicht gesetzt (siehe Collection-Beschreibung)'); } else {",
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.test('Frist abgelaufen', () => pm.expect(pm.response.json().detail).to.eql('The review period for your stays at this listing has ended.'));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/listings/{{demo_period_listing_id}}/reviews/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "listings",
+                "{{demo_period_listing_id}}",
+                "reviews",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{demo_tenant_access}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rating\": 4,\n  \"comment\": \"Too late for this stay.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
         }
       ],
       "description": "Nur mit den Demo-Konten. Passwörter nie in die Collection-Datei schreiben: sie stehen nur als \"Current value\" der Variablen demo_*_password auf dem eigenen Rechner."
@@ -7368,14 +7475,14 @@
           }
         },
         {
-          "name": "G8 Rate-Limit (Nginx, nur auf dem Server): Hinweis",
+          "name": "G8 Rate-Limit: allgemeine API ist nicht gedrosselt (nur Auth-Endpunkte, siehe Ordner T)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('429 wird von Nginx erzeugt (login 5/min, register 10/min, refresh 30/min), nicht von Django: lokal nicht prüfbar', () => pm.expect([200, 429]).to.include(pm.response.code));"
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
                 ]
               }
             }
@@ -7402,7 +7509,1435 @@
             "auth": {
               "type": "noauth"
             },
-            "description": "Das Limit von 5 Anfragen/Minute für /auth/login/ steht in deploy/nginx/default.conf.template. Beim direkten Django-Start gibt es kein 429."
+            "description": "Nur /auth/login/, /auth/register/ und /auth/refresh/ haben Django-Limits (Ordner T). Auf dem Server begrenzt zusaetzlich Nginx (limit_req). Die uebrige API hat in Django kein Limit."
+          }
+        }
+      ]
+    },
+    {
+      "name": "H. Neue Regeln (Stornierung durch Vermieter, Ausblenden, Horizont, Suchverlauf)",
+      "item": [
+        {
+          "name": "H1 Vermieter erstellt Inserat fuer die neuen Regeln: 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.collectionVariables.set('h_listing_id', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/listings/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "listings",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{landlord_access}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Regeln-Test Wohnung\",\n  \"description\": \"Wohnung fuer die Szenarien Stornierung, Ausblenden und Horizont.\",\n  \"city\": \"Berlin\",\n  \"district\": \"Mitte\",\n  \"address\": \"Regelweg 1\",\n  \"price\": \"80.00\",\n  \"rooms\": 2,\n  \"housing_type\": \"apartment\",\n  \"is_active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "H2 Mieter bucht (Anreise in 10 Tagen): 201 pending",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const berlin = (offset) => { const d = new Date(new Date().toLocaleDateString('sv-SE', {timeZone: 'Europe/Berlin'}) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + offset); return d.toISOString().slice(0, 10); };",
+                  "pm.collectionVariables.set('h_start', berlin(10)); pm.collectionVariables.set('h_end', berlin(13));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.test('pending, cancelled_by leer', () => { const j = pm.response.json(); pm.expect(j.status).to.eql('pending'); pm.expect(j.cancelled_by).to.eql(null); });",
+                  "pm.collectionVariables.set('h_booking1', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/bookings/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "bookings",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tenant_access}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listing\": \"{{h_listing_id}}\",\n  \"start_date\": \"{{h_start}}\",\n  \"end_date\": \"{{h_end}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "H3 Vermieter storniert pending-Anfrage: 409 (reject benutzen)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.test('Hinweis', () => pm.expect(pm.response.json().detail).to.eql('Use reject for pending requests.'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/bookings/{{h_booking1}}/cancel/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "bookings",
+                "{{h_booking1}}",
+                "cancel",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{landlord_access}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "H4 Vermieter bestaetigt: 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/bookings/{{h_booking1}}/confirm/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "bookings",
+                "{{h_booking1}}",
+                "confirm",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{landlord_access}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "H5 Anderer Vermieter storniert fremde Buchung: 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/bookings/{{h_booking1}}/cancel/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "bookings",
+                "{{h_booking1}}",
+                "cancel",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{both_access}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "H6 Vermieter storniert bestaetigte Buchung vor Anreise: 200, cancelled_by=landlord",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.test('cancelled, landlord', () => { const j = pm.response.json(); pm.expect(j.status).to.eql('cancelled'); pm.expect(j.cancelled_by).to.eql('landlord'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/bookings/{{h_booking1}}/cancel/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "bookings",
+                "{{h_booking1}}",
+                "cancel",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{landlord_access}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "H7 Mieter sieht cancelled_by=landlord: 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.test('landlord', () => pm.expect(pm.response.json().cancelled_by).to.eql('landlord'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/bookings/{{h_booking1}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "bookings",
+                "{{h_booking1}}",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tenant_access}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "H8 Vermieter storniert nochmals: 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/bookings/{{h_booking1}}/cancel/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "bookings",
+                "{{h_booking1}}",
+                "cancel",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{landlord_access}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "H9 Daten nach der Stornierung wieder frei: zweiter Mieter bucht dieselben Daten: 201",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const berlin = (offset) => { const d = new Date(new Date().toLocaleDateString('sv-SE', {timeZone: 'Europe/Berlin'}) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + offset); return d.toISOString().slice(0, 10); };",
+                  "pm.collectionVariables.set('h_start', berlin(10)); pm.collectionVariables.set('h_end', berlin(13));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.collectionVariables.set('h_booking2', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/bookings/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "bookings",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tenant2_access}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listing\": \"{{h_listing_id}}\",\n  \"start_date\": \"{{h_start}}\",\n  \"end_date\": \"{{h_end}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "H10 Mieter 2 zieht eigene Anfrage zurueck: 200, cancelled_by=tenant",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.test('cancelled, tenant', () => { const j = pm.response.json(); pm.expect(j.status).to.eql('cancelled'); pm.expect(j.cancelled_by).to.eql('tenant'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/bookings/{{h_booking2}}/cancel/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "bookings",
+                "{{h_booking2}}",
+                "cancel",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tenant2_access}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "H11 Anreise in 366 Tagen: 400 (Horizont 365)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const berlin = (offset) => { const d = new Date(new Date().toLocaleDateString('sv-SE', {timeZone: 'Europe/Berlin'}) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + offset); return d.toISOString().slice(0, 10); };",
+                  "pm.collectionVariables.set('h_start', berlin(366)); pm.collectionVariables.set('h_end', berlin(368));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.test('Meldung', () => pm.expect(pm.response.json().start_date).to.eql(['Check-in date cannot be more than 365 days ahead.']));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/bookings/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "bookings",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tenant_access}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listing\": \"{{h_listing_id}}\",\n  \"start_date\": \"{{h_start}}\",\n  \"end_date\": \"{{h_end}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "H12 Anreise in 365 Tagen: 201",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const berlin = (offset) => { const d = new Date(new Date().toLocaleDateString('sv-SE', {timeZone: 'Europe/Berlin'}) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + offset); return d.toISOString().slice(0, 10); };",
+                  "pm.collectionVariables.set('h_start', berlin(365)); pm.collectionVariables.set('h_end', berlin(367));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.collectionVariables.set('h_booking3', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/bookings/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "bookings",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tenant_access}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listing\": \"{{h_listing_id}}\",\n  \"start_date\": \"{{h_start}}\",\n  \"end_date\": \"{{h_end}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "H13 Mieter storniert die Buchung am Horizont: 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/bookings/{{h_booking3}}/cancel/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "bookings",
+                "{{h_booking3}}",
+                "cancel",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tenant_access}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "H14 Mieter stellt Anfrage fuer spaeter: 201 pending",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const berlin = (offset) => { const d = new Date(new Date().toLocaleDateString('sv-SE', {timeZone: 'Europe/Berlin'}) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + offset); return d.toISOString().slice(0, 10); };",
+                  "pm.collectionVariables.set('h_start', berlin(20)); pm.collectionVariables.set('h_end', berlin(22));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.collectionVariables.set('h_booking4', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/bookings/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "bookings",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tenant_access}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listing\": \"{{h_listing_id}}\",\n  \"start_date\": \"{{h_start}}\",\n  \"end_date\": \"{{h_end}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "H15 Vermieter blendet das Inserat aus: 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.test('inaktiv', () => pm.expect(pm.response.json().is_active).to.eql(false));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/listings/{{h_listing_id}}/toggle-status/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "listings",
+                "{{h_listing_id}}",
+                "toggle-status",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{landlord_access}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_active\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "H16 Anfrage bleibt pending (wird nicht abgelehnt): 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.test('pending', () => pm.expect(pm.response.json().status).to.eql('pending'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/bookings/{{h_booking4}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "bookings",
+                "{{h_booking4}}",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tenant_access}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "H17 Bestaetigen auf ausgeblendetem Inserat: 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.test('Meldung', () => pm.expect(pm.response.json().detail).to.eql('Listing is not available for booking.'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/bookings/{{h_booking4}}/confirm/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "bookings",
+                "{{h_booking4}}",
+                "confirm",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{landlord_access}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "H18 Vermieter blendet das Inserat wieder ein: 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.test('aktiv', () => pm.expect(pm.response.json().is_active).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/listings/{{h_listing_id}}/toggle-status/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "listings",
+                "{{h_listing_id}}",
+                "toggle-status",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{landlord_access}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "H19 Bestaetigen nach dem Einblenden: 200 confirmed",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.test('confirmed', () => pm.expect(pm.response.json().status).to.eql('confirmed'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/bookings/{{h_booking4}}/confirm/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "bookings",
+                "{{h_booking4}}",
+                "confirm",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{landlord_access}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "H20 Suche nur mit Filtern (city, rooms_min): 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/listings/?city=Berlin&rooms_min=2&page_size=5",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "listings",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "Berlin"
+                },
+                {
+                  "key": "rooms_min",
+                  "value": "2"
+                },
+                {
+                  "key": "page_size",
+                  "value": "5"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tenant_access}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "H21 Suchverlauf enthaelt die Filter, keyword leer: 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "const first = pm.response.json().results[0];",
+                  "pm.test('Filter gespeichert, keyword leer', () => { pm.expect(first.keyword).to.eql(''); pm.expect(first.city).to.eql('berlin'); pm.expect(first.rooms_min).to.eql(2); pm.expect(first.price_max).to.eql(null); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/listings/searches/my/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "listings",
+                "searches",
+                "my",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tenant_access}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "H22 Beliebte Suchbegriffe enthalten keinen leeren Eintrag: 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.test('kein leeres keyword', () => pm.expect(pm.response.json().every(x => x.keyword !== '')).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/listings/searches/popular/?limit=100",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "listings",
+                "searches",
+                "popular",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "100"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "H23 Ungueltiger Filter wird nicht gespeichert: 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/listings/?city=Hamburg&price_min=abc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "listings",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "Hamburg"
+                },
+                {
+                  "key": "price_min",
+                  "value": "abc"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tenant_access}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "H24 Suchverlauf ohne den ungueltigen Eintrag: 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });",
+                  "pm.test('kein hamburg', () => pm.expect(pm.response.json().results.some(x => x.city === 'hamburg')).to.eql(false));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/listings/searches/my/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "listings",
+                "searches",
+                "my",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tenant_access}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "T. Rate-Limits der Auth-Endpunkte (429, Retry-After); als letzter Ordner ausfuehren",
+      "item": [
+        {
+          "name": "T1 Login mit falschem Passwort, wiederholt bis 429 (11. Versuch pro E-Mail)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('t_email')) { pm.collectionVariables.set('t_email', 'throttle-' + pm.collectionVariables.get('run_id') + '@postman.test'); pm.collectionVariables.set('t_count', '0'); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const n = parseInt(pm.collectionVariables.get('t_count') || '0', 10) + 1; pm.collectionVariables.set('t_count', String(n));",
+                  "if (n <= 10) { pm.test('Versuch ' + n + ': 401 (falsches Passwort, noch kein Limit)', () => pm.response.to.have.status(401)); postman.setNextRequest('T1 Login mit falschem Passwort, wiederholt bis 429 (11. Versuch pro E-Mail)'); }",
+                  "else { pm.test('Versuch 11: 429', () => pm.response.to.have.status(429));",
+                  "  pm.test('Retry-After vorhanden (Sekunden)', () => { const v = parseInt(pm.response.headers.get('Retry-After'), 10); pm.expect(v).to.be.above(0); pm.expect(v).to.be.at.most(60); });",
+                  "  pm.test('Meldung', () => pm.expect(pm.response.json().detail).to.include('throttled')); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/login/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{t_email}}\",\n  \"password\": \"wrong-password-1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "T2 Selbe E-Mail in Grossbuchstaben und mit Leerzeichen: weiterhin 429 (normalisiert)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('t_email_upper', pm.collectionVariables.get('t_email').toUpperCase());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 429', () => pm.response.to.have.status(429));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/login/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"  {{t_email}}  \",\n  \"password\": \"wrong-password-1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "T3 Andere E-Mail ist nicht betroffen: 401 (kein 429)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/login/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"other-{{run_id}}@postman.test\",\n  \"password\": \"wrong-password-1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "T4 Allgemeine API bleibt erreichbar waehrend das Login gedrosselt ist: 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('JSON-Antwort', () => { if (pm.response.code !== 204) pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/listings/?page_size=1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "listings",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "page_size",
+                  "value": "1"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "T5 Login eines anderen Nutzers mit richtigen Daten funktioniert weiter: 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/login/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{tenant_email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Das Limit gilt pro E-Mail und pro IP: ein einzelner Login mit richtigen Daten bleibt moeglich, solange das IP-Limit (30/min) nicht erreicht ist."
           }
         }
       ]

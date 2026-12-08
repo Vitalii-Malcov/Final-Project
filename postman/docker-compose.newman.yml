@@ -1,0 +1,56 @@
+# Isolated local environment for the full Postman/Newman run (see postman/run-newman.sh).
+# Own project name, own throwaway MySQL (data in tmpfs, gone after "down"), own port 8010, clean cache per start.
+# It never touches the development database (mysql_data/) or any server. The values below are throwaway
+# test values for this disposable stack only; the demo password comes from the environment of the run script.
+# The rate limits are the PRODUCTION defaults: they are not relaxed to make the collection pass.
+name: rental-newman
+services:
+  db:
+    image: mysql:8.4.13
+    environment:
+      MYSQL_ROOT_PASSWORD: newman-root-only
+      MYSQL_DATABASE: rental_newman
+      MYSQL_USER: newman
+      MYSQL_PASSWORD: newman-db-only
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 15s
+
+  web:
+    build:
+      context: ..
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SECRET_KEY: newman-only-secret-key-not-used-anywhere-else-0123456789-abcdef
+      DEBUG: "False"
+      ALLOWED_HOSTS: localhost,127.0.0.1,web
+      MYSQL: "True"
+      MYSQL_HOST: db
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: rental_newman
+      MYSQL_USER: newman
+      MYSQL_PASSWORD: newman-db-only
+      NEWMAN_DEMO_PASSWORD: ${NEWMAN_DEMO_PASSWORD:?set by run-newman.sh}
+      NEWMAN_WORKERS: ${NEWMAN_WORKERS:-1}
+      THROTTLE_LOGIN_EMAIL: ${THROTTLE_LOGIN_EMAIL:-10/min}
+      THROTTLE_LOGIN_IP: ${THROTTLE_LOGIN_IP:-30/min}
+      THROTTLE_REGISTER: ${THROTTLE_REGISTER:-20/hour}
+      THROTTLE_REFRESH: ${THROTTLE_REFRESH:-30/min}
+    ports:
+      - "127.0.0.1:8010:8000"
+    command:
+      - sh
+      - -c
+      - >-
+        python manage.py migrate --noinput &&
+        python -c "import json,os; p=os.environ['NEWMAN_DEMO_PASSWORD']; json.dump({r:{'password':p} for r in ('landlord','tenant','both')}, open('/tmp/demo-creds.json','w'))" &&
+        python manage.py seed_demo --credentials-file /tmp/demo-creds.json &&
+        rm /tmp/demo-creds.json &&
+        exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers "$${NEWMAN_WORKERS:-1}"

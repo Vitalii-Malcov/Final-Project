@@ -291,6 +291,8 @@ def showcase_bookings_b():
         BookingSpec('tenant04', 50, 54, P),
         BookingSpec('tenant05', 52, 56, P),
         BookingSpec('tenant06', -30, -26, BookingStatus.CONFIRMED, review=(5, REVIEW_TEXTS[5][2], 1)),
+        # Completed, never reviewed and older than REVIEW_PERIOD_DAYS: reviewing it gives 409 (review period ended).
+        BookingSpec('tenant01', -70, -65, BookingStatus.CONFIRMED),
     ]
 
 
@@ -339,6 +341,7 @@ def build_plan():
             spec.is_active = True
             spec.bookings = showcase_bookings_a(rng)
         elif index == 15:
+            spec.title = 'Quiet studio for the review period demo'  # fixed title: Postman and Swagger look it up
             spec.is_active = True
             spec.bookings = showcase_bookings_b()
         else:
