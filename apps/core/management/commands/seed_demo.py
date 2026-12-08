@@ -36,7 +36,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
 
-from apps.bookings.choices.statuses import BookingStatus
+from apps.bookings.choices.statuses import BookingStatus, CancelledBy
 from apps.bookings.models import Booking
 from apps.listings.choices.housing_types import HousingType
 from apps.listings.models import Listing, ListingView, SearchQuery
@@ -468,7 +468,9 @@ class Command(BaseCommand):
             updated_at = created_at if item.status == BookingStatus.PENDING else cap_now(
                 created_at + timedelta(hours=1 + abs(item.start) % 40))
             booking = Booking(listing=listing, tenant=users[item.tenant], start_date=start, end_date=end,
-                              price_per_night=price, status=item.status)
+                              price_per_night=price, status=item.status,
+                              # Demo cancellations come from the tenant (the DB requires a value).
+                              cancelled_by=CancelledBy.TENANT if item.status == BookingStatus.CANCELLED else None)
             stamps[id(booking)] = (created_at, updated_at)
             bookings.append(booking)
             if item.review:

@@ -63,6 +63,21 @@ class CanManageBookings(HasPerm):
     message = 'You need the permission to manage booking requests (landlord role).'
 
 
+class IsTenantOrCanManageBookings(BasePermission):
+    """Cancelling a booking: the tenant (bookings.add_booking) or the landlord (bookings.change_booking).
+
+    Which side the user is on for a given booking is decided by the service; this class only
+    lets in users who can be either of them.
+    """
+
+    message = 'You need the permission to make or manage bookings (tenant or landlord role).'
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(user and user.is_authenticated
+                    and (user.has_perm('bookings.add_booking') or user.has_perm('bookings.change_booking')))
+
+
 class IsTenantOrReadOnly(HasPerm):
     """Anyone may read; leaving a review requires reviews.add_review."""
 

@@ -6,7 +6,7 @@ from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
 
-from apps.bookings.choices.statuses import BookingStatus
+from apps.bookings.choices.statuses import BookingStatus, CancelledBy
 from apps.core.models import TimeStampedModel, UUIDv7Model
 
 # Maximum booking length in nights.
@@ -73,6 +73,9 @@ class Booking(UUIDv7Model, TimeStampedModel):
     # drift from the source data. So total_price is a property (see below).
     price_per_night = models.DecimalField(max_digits=10, decimal_places=2)
     status = models.CharField(max_length=16, choices=BookingStatus.choices, default=BookingStatus.PENDING)
+    # Who cancelled the booking: set together with status=cancelled and NULL in every other status
+    # (see the booking_cancelled_by_consistent constraint). A rejection is not a cancellation.
+    cancelled_by = models.CharField(max_length=8, choices=CancelledBy.choices, null=True, blank=True)
 
     objects = BookingQuerySet.as_manager()
 
@@ -90,6 +93,17 @@ class Booking(UUIDv7Model, TimeStampedModel):
             models.CheckConstraint(condition=Q(price_per_night__gte=1), name='booking_price_per_night_gte_1'),
             # Status only from BookingStatus: Python-level choices do not stop a direct INSERT.
             models.CheckConstraint(condition=Q(status__in=BookingStatus.values), name='booking_status_valid'),
+            # cancelled_by only from CancelledBy (NULL is allowed here, the next rule handles it).
+            models.CheckConstraint(
+                condition=Q(cancelled_by__isnull=True) | Q(cancelled_by__in=CancelledBy.values),
+                name='booking_cancelled_by_valid',
+            ),
+            # A cancelled booking always says who cancelled it; any other booking never does.
+            models.CheckConstraint(
+                condition=(Q(status=BookingStatus.CANCELLED, cancelled_by__isnull=False)
+                           | (~Q(status=BookingStatus.CANCELLED) & Q(cancelled_by__isnull=True))),
+                name='booking_cancelled_by_consistent',
+            ),
         ]
         indexes = [
             models.Index(fields=['listing', 'status']),  # overlap lookup by listing

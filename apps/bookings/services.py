@@ -7,11 +7,12 @@ Views only parse the request and check permissions, and call all the logic from 
 """
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers, status
 from rest_framework.exceptions import APIException
 
-from apps.bookings.choices.statuses import BookingStatus
+from apps.bookings.choices.statuses import BookingStatus, CancelledBy
 from apps.bookings.models import DATES_TAKEN_CODE, Booking
 from apps.listings.models import Listing
 
@@ -168,27 +169,45 @@ def reject_booking(booking_id, landlord):
     return booking
 
 
-def cancel_booking(booking_id, tenant):
-    """The tenant cancels their own booking."""
+def cancel_booking(booking_id, user):
+    """The tenant or the listing owner cancels a booking (the rules differ, see below)."""
     with transaction.atomic():
+        # Find the booking for its tenant OR the owner of its listing; anyone else gets DoesNotExist
+        # (404 in the view). This read takes no lock on purpose: FOR UPDATE with a join would also lock
+        # the listing row, and the lock order everywhere else is "listing -> booking".
+        tenant_id, owner_id = (
+            Booking.objects.filter(Q(tenant=user) | Q(listing__owner=user), pk=booking_id)
+            .values_list('tenant_id', 'listing__owner_id').get()
+        )
+        cancelled_by = CancelledBy.TENANT if tenant_id == user.pk else CancelledBy.LANDLORD
+
         # Lock the booking row and re-read it: while we were checking, the owner could
         # have confirmed/rejected the booking, and the status from the first read is stale.
-        booking = Booking.objects.select_for_update().get(pk=booking_id, tenant=tenant)
+        booking = Booking.objects.select_for_update().get(pk=booking_id)
 
+        if cancelled_by == CancelledBy.LANDLORD and booking.status == BookingStatus.PENDING:
+            # A request is answered with reject, which does not look like a cancelled stay.
+            raise BookingConflict('Use reject for pending requests.')
         _check_transition(
             booking, BookingStatus.CANCELLED,
             f'A booking with status "{booking.status}" cannot be cancelled.',
         )
-        # Срок отмены (N дней до заезда, N из .env, по умолчанию 1) действует ТОЛЬКО для
-        # подтверждённой брони: арендодатель уже держит даты и мог отказать другим.
-        # Pending-заявку можно отозвать в любой момент, в том числе просроченную: даты
-        # она не занимает, арендодатель ничего не потеряет.
-        # cancellation_deadline = start_date - N дней; сравниваем с «сегодня» по Берлину:
-        # в день дедлайна отмена ещё возможна, на следующий день уже нет.
-        if booking.status == BookingStatus.CONFIRMED and timezone.localdate() > booking.cancellation_deadline:
+        today = timezone.localdate()
+        if cancelled_by == CancelledBy.LANDLORD:
+            # The owner can cancel a confirmed booking only before check-in: on the check-in day
+            # or later the guest has already arrived or is on the way.
+            if booking.start_date <= today:
+                raise BookingConflict('The stay has already started, the booking can no longer be cancelled.')
+        # The cancellation deadline (N days before check-in, N from .env, default 1) applies ONLY to
+        # a confirmed booking of the TENANT: the landlord already holds the dates and may have turned others down.
+        # A pending request can be withdrawn at any time, even an expired one: it holds no dates.
+        # cancellation_deadline = start_date - N days; compared with "today" in Berlin time:
+        # on the deadline day cancelling is still possible, the next day it is not.
+        elif booking.status == BookingStatus.CONFIRMED and today > booking.cancellation_deadline:
             raise BookingConflict(
                 f'Cancellation deadline has passed (last day to cancel: {booking.cancellation_deadline}).'
             )
         booking.status = BookingStatus.CANCELLED
-        booking.save(update_fields=['status', 'updated_at'])
+        booking.cancelled_by = cancelled_by
+        booking.save(update_fields=['status', 'cancelled_by', 'updated_at'])
     return booking

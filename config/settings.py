@@ -167,6 +167,7 @@ SPECTACULAR_SETTINGS = {
         'RoleEnum': 'apps.users.choices.roles.Role.choices',
         'HousingTypeEnum': 'apps.listings.choices.housing_types.HousingType.choices',
         'BookingStatusEnum': 'apps.bookings.choices.statuses.BookingStatus.choices',
+        'CancelledByEnum': 'apps.bookings.choices.statuses.CancelledBy.choices',
     },
     # Swagger UI und ReDoc kommen aus drf-spectacular-sidecar (statische Dateien über WhiteNoise).
     'SWAGGER_UI_DIST': 'SIDECAR',

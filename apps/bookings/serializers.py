@@ -51,7 +51,7 @@ class BookingSerializer(serializers.ModelSerializer):
         model = Booking
         fields = (
             'id', 'listing', 'tenant', 'start_date', 'end_date', 'nights',
-            'price_per_night', 'total_price', 'status', 'cancellation_deadline', 'is_completed',
+            'price_per_night', 'total_price', 'status', 'cancelled_by', 'cancellation_deadline', 'is_completed',
             'created_at', 'updated_at',
         )
         read_only_fields = fields
@@ -61,6 +61,7 @@ class BookingSerializer(serializers.ModelSerializer):
             'end_date': {'help_text': 'Check-out date.'},
             'price_per_night': {'help_text': 'Price per night, fixed when the booking was made.'},
             'status': {'help_text': 'Booking status: pending, confirmed, rejected or cancelled.'},
+            'cancelled_by': {'help_text': 'Who cancelled the booking: tenant or landlord. Null unless cancelled.'},
             'created_at': {'help_text': 'Creation time.'},
             'updated_at': {'help_text': 'Last change time.'},
         }

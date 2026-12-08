@@ -383,8 +383,48 @@ class BookingCancelTests(BookingTestBase):
     def test_cancel_permissions(self):
         booking = make_booking(self.listing, self.tenant, 10, 13)
         self.assertEqual(self.cancel(booking, self.tenant2).status_code, 404)        # someone else's booking
-        self.assertEqual(self.cancel(booking, self.landlord).status_code, 403)       # landlord
+        self.assertEqual(self.cancel(booking, self.other_landlord).status_code, 404)  # another landlord
         self.assertEqual(APIClient().patch(url(booking, 'cancel/')).status_code, 401)
+
+    def test_cancelled_by_is_saved_for_tenant(self):
+        response = self.cancel(make_booking(self.listing, self.tenant, 10, 13))
+        self.assertEqual(response.json()['cancelled_by'], 'tenant')
+
+    def test_owner_cancels_confirmed_before_check_in(self):
+        booking = make_booking(self.listing, self.tenant, 10, 13, BookingStatus.CONFIRMED)
+        response = self.cancel(booking, self.landlord)
+        self.assertEqual((response.status_code, response.json()['status']), (200, 'cancelled'))
+        self.assertEqual(response.json()['cancelled_by'], 'landlord')
+        booking.refresh_from_db()
+        self.assertEqual(booking.cancelled_by, 'landlord')
+
+    def test_owner_cancel_ignores_tenant_deadline(self):
+        # The tenant's deadline does not apply to the owner: only "before the check-in day" does.
+        booking = make_booking(self.listing, self.tenant, 1, 3, BookingStatus.CONFIRMED)
+        with override_settings(BOOKING_CANCELLATION_DEADLINE_DAYS=5):
+            self.assertEqual(self.cancel(booking, self.landlord).status_code, 200)
+
+    def test_owner_cannot_cancel_pending(self):
+        booking = make_booking(self.listing, self.tenant, 10, 13)
+        response = self.cancel(booking, self.landlord)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()['detail'], 'Use reject for pending requests.')
+        booking.refresh_from_db()
+        self.assertEqual((booking.status, booking.cancelled_by), ('pending', None))
+
+    def test_owner_cannot_cancel_after_check_in(self):
+        for start, end in ((0, 3), (-2, 3), (-10, -7)):  # check-in today, ongoing, finished
+            with self.subTest(start=start):
+                booking = make_booking(self.listing, self.tenant, start, end, BookingStatus.CONFIRMED)
+                self.assertEqual(self.cancel(booking, self.landlord).status_code, 409)
+                booking.delete()
+
+    def test_owner_cannot_cancel_rejected_or_cancelled(self):
+        for status_ in (BookingStatus.CANCELLED, BookingStatus.REJECTED):
+            with self.subTest(status=status_):
+                booking = make_booking(self.listing, self.tenant, 10, 13, status_)
+                self.assertEqual(self.cancel(booking, self.landlord).status_code, 409)
+                booking.delete()
 
     def test_cancel_frees_dates_for_others(self):
         confirmed = make_booking(self.listing, self.tenant, 10, 13, BookingStatus.CONFIRMED)

@@ -8,7 +8,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase, APITransactionTestCase
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
-from apps.bookings.choices.statuses import BookingStatus
+from apps.bookings.choices.statuses import BookingStatus, CancelledBy
 from apps.bookings.models import Booking
 from apps.core.views import server_error
 from apps.listings.models import Listing
@@ -54,9 +54,11 @@ def make_booking(listing, tenant, start, end, status=BookingStatus.PENDING):
     """start/end — offset in days from today's date (negative = past)."""
     today = timezone.localdate()
     start_date, end_date = today + timedelta(days=start), today + timedelta(days=end)
+    # A cancelled booking must say who cancelled it (DB constraint); the helper's default is the tenant.
     return Booking.objects.create(
         listing=listing, tenant=tenant, start_date=start_date, end_date=end_date,
         price_per_night=listing.price, status=status,
+        cancelled_by=CancelledBy.TENANT if status == BookingStatus.CANCELLED else None,
     )
 
 

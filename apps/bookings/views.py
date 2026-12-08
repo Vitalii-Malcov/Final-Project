@@ -25,7 +25,7 @@ from apps.core.openapi import (
     TAG_BOOKINGS,
     validation_error,
 )
-from apps.core.permissions import CanManageBookings, IsTenant
+from apps.core.permissions import CanManageBookings, IsTenant, IsTenantOrCanManageBookings
 
 
 def booking_queryset():
@@ -116,12 +116,16 @@ class BookingListCreateView(ListCreateAPIView):
 
 @extend_schema_view(patch=extend_schema(
     tags=[TAG_BOOKINGS],
-    summary='Cancel my booking',
+    summary='Cancel a booking',
     description=(
-        'The tenant cancels their own booking. Only pending or confirmed bookings can be cancelled. '
-        'A **pending** request can be withdrawn at any time, even after it has expired. '
-        'A **confirmed** booking can be cancelled only up to a configured number of days before check-in '
-        '(default 1 day); later the answer is 409. Requires the **tenant** role. No request body.'
+        'Cancels a booking; `cancelled_by` in the answer says who did it. '
+        'The **tenant** can cancel their own booking: a **pending** request at any time, even after it has '
+        'expired, and a **confirmed** booking up to a configured number of days before check-in '
+        '(default 1 day), later the answer is 409. '
+        'The **landlord** (owner of the listing) can cancel only a **confirmed** booking and only before the '
+        'check-in day; a pending request must be rejected instead (409 "Use reject for pending requests."), '
+        'and after check-in the answer is 409. Anyone else gets 404. Requires the tenant or landlord role. '
+        'No request body.'
     ),
     parameters=[BOOKING_ID],
     request=None,
@@ -129,14 +133,15 @@ class BookingListCreateView(ListCreateAPIView):
                409: ERR_CONFLICT},
 ))
 class BookingCancelView(GenericAPIView):
-    """PATCH bookings/<id>/cancel/ — the tenant cancels their own booking."""
+    """PATCH bookings/<id>/cancel/ — the tenant or the listing owner cancels a booking."""
 
-    permission_classes = [IsTenant]
+    permission_classes = [IsTenantOrCanManageBookings]
     serializer_class = BookingSerializer
 
     def patch(self, request, pk):
-        # Only the tenant's OWN booking: for someone else's id the answer is 404, we do not reveal it exists.
-        get_object_or_404(Booking, pk=pk, tenant=request.user)
+        # Only a booking of this user (as tenant) or on their listing (as owner): for someone else's id
+        # the answer is 404, we do not reveal it exists. The rules per side live in services.cancel_booking.
+        get_object_or_404(Booking, Q(tenant=request.user) | Q(listing__owner=request.user), pk=pk)
         services.cancel_booking(pk, request.user)
         return Response(BookingSerializer(booking_queryset().get(pk=pk)).data)
 
