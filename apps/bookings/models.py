@@ -162,8 +162,13 @@ class Booking(UUIDv7Model, TimeStampedModel):
 
         # "Not in the past" and "listing is active" are conditions of CREATION: for an existing booking
         # the check-in moves into the past over time, and the listing may be hidden.
-        if self._state.adding and self.start_date and self.start_date < timezone.localdate():
-            errors['start_date'] = 'Start date cannot be in the past.'
+        if self._state.adding and self.start_date:
+            today = timezone.localdate()
+            max_advance = settings.BOOKING_MAX_ADVANCE_DAYS
+            if self.start_date < today:
+                errors['start_date'] = 'Start date cannot be in the past.'
+            elif self.start_date > today + timedelta(days=max_advance):
+                errors['start_date'] = f'Check-in date cannot be more than {max_advance} days ahead.'
 
         if self.listing_id:
             if self.listing.owner_id == self.tenant_id:

@@ -218,6 +218,16 @@ if BOOKING_CANCELLATION_DEADLINE_DAYS < 0:
         f'BOOKING_CANCELLATION_DEADLINE_DAYS must be 0 or greater, got {BOOKING_CANCELLATION_DEADLINE_DAYS}.'
     )
 
+# How far ahead a check-in date may be (days from today): bookings years ahead block the dates for no reason.
+BOOKING_MAX_ADVANCE_DAYS = env.int('BOOKING_MAX_ADVANCE_DAYS', default=365)
+# How long after check-out a tenant can still review the stay (days).
+REVIEW_PERIOD_DAYS = env.int('REVIEW_PERIOD_DAYS', default=30)
+# Wrong values fail at startup with a clear message instead of breaking bookings and reviews later.
+if BOOKING_MAX_ADVANCE_DAYS < 1:
+    raise ImproperlyConfigured(f'BOOKING_MAX_ADVANCE_DAYS must be 1 or greater, got {BOOKING_MAX_ADVANCE_DAYS}.')
+if REVIEW_PERIOD_DAYS < 1:
+    raise ImproperlyConfigured(f'REVIEW_PERIOD_DAYS must be 1 or greater, got {REVIEW_PERIOD_DAYS}.')
+
 # --- Produktion: HTTPS hinter Nginx (AWS EC2) --------------------------------
 # USE_HTTPS=True nur auf dem Server setzen. Lokal bleibt der Wert False, damit
 # Entwicklung und Tests ohne HTTPS weiterhin funktionieren.

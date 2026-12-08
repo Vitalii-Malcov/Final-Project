@@ -95,6 +95,28 @@ class ReviewCreateTests(ReviewTestBase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(Review.objects.count(), 1)
 
+    def test_review_period_boundary(self):
+        # The default period is 30 days after check-out; the 30th day itself still counts.
+        late = make_listing(self.landlord, title='Late listing')
+        make_booking(late, self.guest, -35, -31, BookingStatus.CONFIRMED)   # ended 31 days ago
+        response = self.post(self.guest, listing=late)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()['detail'],
+                         'The review period for your stays at this listing has ended.')
+        self.assertEqual(Review.objects.count(), 0)
+
+        ok = make_listing(self.landlord, title='On time listing')
+        make_booking(ok, self.guest, -34, -30, BookingStatus.CONFIRMED)     # ended 30 days ago
+        self.assertEqual(self.post(self.guest, listing=ok).status_code, 201)
+
+    def test_old_stay_does_not_block_a_recent_one(self):
+        make_booking(self.listing, self.guest, -100, -90, BookingStatus.CONFIRMED)  # too old
+        self.assertEqual(self.post(self.guest).status_code, 201)  # reviews the recent stay from setUp
+        self.assertEqual(self.post(self.guest).status_code, 409)  # the recent one is done, the old one expired
+
+    def test_no_completed_stay_is_still_403(self):
+        self.assertEqual(self.post(self.stranger).status_code, 403)
+
     def test_same_author_can_review_different_listings(self):
         other = make_listing(self.landlord, title='Another one')
         make_booking(other, self.guest, -10, -7, BookingStatus.CONFIRMED)

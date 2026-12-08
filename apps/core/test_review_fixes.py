@@ -6,12 +6,14 @@
 import importlib
 import os
 import threading
+from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
 
 from django.contrib.auth.models import Group
 from django.core.exceptions import ImproperlyConfigured
 from django.db import connection, connections
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import AccessToken
@@ -40,6 +42,11 @@ BOOKINGS = f'{API}bookings/'
 LOGIN = f'{API}auth/login/'
 REFRESH = f'{API}auth/refresh/'
 ME = f'{API}auth/me/'
+
+
+def future_day(offset):
+    """A date `offset` days from today: fixed far-future dates fall outside BOOKING_MAX_ADVANCE_DAYS."""
+    return (timezone.localdate() + timedelta(days=offset)).isoformat()
 
 
 def login(email):
@@ -89,7 +96,7 @@ class DeactivatedOwnerVisibilityTests(BaseAPITestCase):
 
         # Новое бронирование запрещено тем же ответом, что и для скрытого объявления.
         response = client_for(self.tenant).post(
-            BOOKINGS, {'listing': str(self.visible.pk), 'start_date': '2099-01-10', 'end_date': '2099-01-12'},
+            BOOKINGS, {'listing': str(self.visible.pk), 'start_date': future_day(30), 'end_date': future_day(32)},
             format='json')
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json(), {'listing': ['Listing not found or not available for booking.']})
@@ -109,7 +116,7 @@ class DeactivatedOwnerVisibilityTests(BaseAPITestCase):
         self.assertEqual(self.anon.get(f'{LISTINGS}{self.visible.pk}/').status_code, 200)
         self.assertEqual(self.anon.get(f'{LISTINGS}{self.visible.pk}/reviews/').status_code, 200)
         response = client_for(self.tenant).post(
-            BOOKINGS, {'listing': str(self.visible.pk), 'start_date': '2099-01-10', 'end_date': '2099-01-12'},
+            BOOKINGS, {'listing': str(self.visible.pk), 'start_date': future_day(30), 'end_date': future_day(32)},
             format='json')
         self.assertEqual(response.status_code, 201)
 
@@ -275,6 +282,31 @@ class CancellationDeadlineSettingTests(BaseAPITestCase):
         self.assertEqual(self.reload_settings('1').BOOKING_CANCELLATION_DEADLINE_DAYS, 1)
 
 
+class TimeLimitSettingsTests(BaseAPITestCase):
+    def reload_settings(self, name, value):
+        import config.settings as settings_module
+        with mock.patch.dict(os.environ, {name: value}):
+            return importlib.reload(settings_module)
+
+    def tearDown(self):
+        import config.settings as settings_module
+        importlib.reload(settings_module)
+
+    def test_values_below_one_are_configuration_errors(self):
+        for name in ('BOOKING_MAX_ADVANCE_DAYS', 'REVIEW_PERIOD_DAYS'):
+            with self.subTest(name=name):
+                with self.assertRaisesMessage(ImproperlyConfigured, f'{name} must be 1 or greater'):
+                    self.reload_settings(name, '0')
+
+    def test_valid_values_and_defaults(self):
+        self.assertEqual(self.reload_settings('BOOKING_MAX_ADVANCE_DAYS', '1').BOOKING_MAX_ADVANCE_DAYS, 1)
+        self.assertEqual(self.reload_settings('REVIEW_PERIOD_DAYS', '7').REVIEW_PERIOD_DAYS, 7)
+        import config.settings as settings_module
+        self.assertEqual(
+            (importlib.reload(settings_module).BOOKING_MAX_ADVANCE_DAYS,
+             settings_module.REVIEW_PERIOD_DAYS), (365, 30))
+
+
 class SqlModeTests(BaseAPITestCase):
     def test_strict_mode_is_on_and_default_modes_are_kept(self):
         if connection.vendor != 'mysql':
@@ -374,7 +406,7 @@ class ListingDeleteTests(BaseAPITestCase):
         self.listing.delete()
         stale = mock.Mock(pk=listing_id)  # сериализатор успел найти объявление до удаления
         with self.assertRaises(Exception) as ctx:
-            services.create_booking(self.tenant, {'listing': stale, 'start_date': '2099-01-10', 'end_date': '2099-01-12'})
+            services.create_booking(self.tenant, {'listing': stale, 'start_date': future_day(30), 'end_date': future_day(32)})
         self.assertEqual(ctx.exception.detail, {'listing': ['Listing not found or not available for booking.']})
 
 
@@ -385,7 +417,7 @@ class ConcurrentListingDeleteTests(BaseAPITransactionTestCase):
             tenant = make_user(f't{round_number}@example.com')
             listing = make_listing(landlord)
             barrier, codes = threading.Barrier(2), {}
-            payload = {'listing': str(listing.pk), 'start_date': '2099-03-10', 'end_date': '2099-03-12'}
+            payload = {'listing': str(listing.pk), 'start_date': future_day(40), 'end_date': future_day(42)}
 
             def deleter():
                 try:

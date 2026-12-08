@@ -46,6 +46,25 @@ class BookingTestBase(BaseAPITestCase):
             format='json')
 
 
+class BookingAdvanceLimitTests(BookingTestBase):
+    def test_check_in_beyond_the_limit_is_400(self):
+        response = self.create(366, 368)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()['start_date'], ['Check-in date cannot be more than 365 days ahead.'])
+
+    def test_check_in_exactly_at_the_limit_is_201(self):
+        self.assertEqual(self.create(365, 367).status_code, 201)
+
+    @override_settings(BOOKING_MAX_ADVANCE_DAYS=30)
+    def test_limit_is_configurable(self):
+        self.assertEqual(self.create(31, 33).status_code, 400)
+        self.assertEqual(self.create(30, 32).status_code, 201)
+
+    def test_limit_does_not_apply_to_existing_bookings(self):
+        booking = make_booking(self.listing, self.tenant, 400, 402, BookingStatus.CONFIRMED)  # created without clean()
+        booking.full_clean()  # no error: the limit is a rule of creation only
+
+
 class BookingModelTests(BookingTestBase):
     def test_properties(self):
         booking = make_booking(self.listing, self.tenant, 10, 13)

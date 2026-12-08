@@ -1,6 +1,10 @@
+from datetime import timedelta
+
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from drf_spectacular.utils import OpenApiExample, extend_schema, extend_schema_view
 from rest_framework import status
 from rest_framework.generics import ListCreateAPIView
@@ -40,8 +44,9 @@ from apps.reviews.serializers import ReviewCreateSerializer, ReviewSerializer
         description=(
             'Adds a review with a rating from 1 to 5 and a comment (max. 2000 characters). '
             'Requires the **tenant** role and a **completed stay**: a confirmed booking of this tenant '
-            'for this listing whose check-out date has passed. There is one review per stay; '
-            'if all stays are already reviewed the answer is 409.'
+            'for this listing whose check-out date has passed, no more than a configured number of days ago '
+            '(default 30). There is one review per stay; if the review period of all stays has ended, '
+            'or all of them are already reviewed, the answer is 409.'
         ),
         parameters=[REVIEW_LISTING_ID],
         request=ReviewCreateSerializer,
@@ -94,6 +99,16 @@ class ListingReviewListCreateView(ListCreateAPIView):
             return Response(
                 {'detail': 'You can review a listing only after a completed stay.'},
                 status=status.HTTP_403_FORBIDDEN,
+            )
+
+        # Only stays that ended recently: a review is possible for REVIEW_PERIOD_DAYS after check-out
+        # (the boundary day is included). Old stays exist, but the time to review them is over.
+        earliest_end = timezone.localdate() - timedelta(days=settings.REVIEW_PERIOD_DAYS)
+        stays = stays.filter(end_date__gte=earliest_end)
+        if not stays.exists():
+            return Response(
+                {'detail': 'The review period for your stays at this listing has ended.'},
+                status=status.HTTP_409_CONFLICT,
             )
 
         # One review per stay: we take the latest stay that
