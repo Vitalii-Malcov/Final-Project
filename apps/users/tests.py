@@ -1,6 +1,8 @@
 from unittest import mock
 
+from django.conf import settings
 from django.contrib.auth.models import Group
+from django.test import override_settings
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
@@ -353,3 +355,44 @@ class ThrottlingTests(BaseAPITestCase):
         # Runs after the tests above in any order: a fresh test starts with fresh counters.
         for _ in range(10):
             self.assertEqual(self.login(password='wrong').status_code, 401)
+
+    # ---- client IP: isolation, X-Forwarded-For handling
+
+    def login_from(self, remote_addr, email='nobody@example.com', **extra):
+        return APIClient().post(LOGIN, {'email': email, 'password': 'x'}, format='json',
+                                REMOTE_ADDR=remote_addr, **extra)
+
+    def test_different_ips_have_separate_counters(self):
+        with mock.patch.dict(SimpleRateThrottle.THROTTLE_RATES, {'login_ip': '2/min'}):
+            for number in range(2):
+                self.assertEqual(self.login_from('10.0.0.1', f'a{number}@example.com').status_code, 401)
+            self.assertEqual(self.login_from('10.0.0.1', 'a9@example.com').status_code, 429)
+            self.assertEqual(self.login_from('10.0.0.2', 'b0@example.com').status_code, 401)  # another client
+
+    def test_x_forwarded_for_is_ignored_without_a_proxy(self):
+        # Local runs (NUM_PROXIES=0): the header is client-controlled, so it must not change the identity.
+        self.assertEqual(settings.REST_FRAMEWORK['NUM_PROXIES'], 0)
+        with mock.patch.dict(SimpleRateThrottle.THROTTLE_RATES, {'login_ip': '2/min'}):
+            codes = [self.login_from('10.0.0.1', f'c{n}@example.com', HTTP_X_FORWARDED_FOR=f'66.66.66.{n}').status_code
+                     for n in range(3)]
+        self.assertEqual(codes, [401, 401, 429])
+
+    def test_behind_nginx_only_the_proxy_appended_address_counts(self):
+        # NUM_PROXIES=1 (production): DRF uses the LAST address of the header, the one Nginx wrote.
+        # A fake first part sent by the client cannot give it a fresh counter.
+        rest = {**settings.REST_FRAMEWORK, 'NUM_PROXIES': 1}
+        with override_settings(REST_FRAMEWORK=rest),                 mock.patch.dict(SimpleRateThrottle.THROTTLE_RATES, {'login_ip': '2/min'}):
+            codes = [self.login_from('172.18.0.5', f'd{n}@example.com',
+                                     HTTP_X_FORWARDED_FOR=f'fake-{n}, 203.0.113.7').status_code for n in range(3)]
+            other = self.login_from('172.18.0.5', 'e@example.com', HTTP_X_FORWARDED_FOR='203.0.113.8')
+        self.assertEqual(codes, [401, 401, 429])
+        self.assertEqual(other.status_code, 401)  # a different real client behind the same Nginx
+
+    def test_email_limit_can_lock_out_the_owner_of_the_email_for_the_window(self):
+        # Known trade-off, documented in the README: the email limit counts everybody's attempts, so an attacker
+        # can make the real user wait up to a minute (the IP limit and Nginx keep this cheap to repeat only slowly).
+        for _ in range(10):
+            self.login_from('198.51.100.1', 'rate@example.com')
+        response = APIClient().post(LOGIN, {'email': 'rate@example.com', 'password': PASSWORD}, format='json',
+                                    REMOTE_ADDR='192.0.2.9')
+        self.assertEqual(response.status_code, 429)

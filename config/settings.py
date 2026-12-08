@@ -163,10 +163,11 @@ REST_FRAMEWORK = {
         'refresh': env('THROTTLE_REFRESH', default='30/min'),
     },
     # Without this every client on the server would look like ONE IP, the address of Nginx, and share a limit.
-    # With 1 proxy DRF takes the client IP from the X-Forwarded-For header; Nginx overwrites that header
+    # With 1 proxy DRF takes the client IP from the LAST entry of X-Forwarded-For; Nginx overwrites that header
     # with $remote_addr (deploy/nginx/proxy_params_app), so a client cannot fake its IP.
-    # Without a proxy (local runs) the header is not trusted and REMOTE_ADDR is used.
-    'NUM_PROXIES': 1 if USE_HTTPS else None,
+    # Without a proxy (local runs) it is 0: the header is ignored and REMOTE_ADDR is used. NOT None: with None
+    # DRF would trust the whole client-supplied X-Forwarded-For and anyone could dodge the limits by changing it.
+    'NUM_PROXIES': 1 if USE_HTTPS else 0,
 }
 
 # --- OpenAPI-Dokumentation (drf-spectacular) -----------------------------------
