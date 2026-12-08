@@ -94,11 +94,19 @@ class SearchQuerySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SearchQuery
-        fields = ('id', 'keyword', 'created_at')
+        fields = ('id', 'keyword', 'city', 'district', 'price_min', 'price_max', 'rooms_min', 'rooms_max',
+                  'housing_type', 'created_at')
         read_only_fields = fields
         extra_kwargs = {
             'id': {'help_text': 'Entry ID.'},
-            'keyword': {'help_text': 'Normalized search keywords (lower case).'},
+            'keyword': {'help_text': 'Normalized search keywords (lower case); empty if only filters were used.'},
+            'city': {'help_text': 'City filter, normalized (lower case). Null if not used.'},
+            'district': {'help_text': 'District filter, normalized (lower case). Null if not used.'},
+            'price_min': {'help_text': 'Minimum price filter. Null if not used.'},
+            'price_max': {'help_text': 'Maximum price filter. Null if not used.'},
+            'rooms_min': {'help_text': 'Minimum rooms filter. Null if not used.'},
+            'rooms_max': {'help_text': 'Maximum rooms filter. Null if not used.'},
+            'housing_type': {'help_text': 'Housing type filter, comma separated (e.g. "apartment,house"). Null if not used.'},
             'created_at': {'help_text': 'When the search was made.'},
         }
 

@@ -21,7 +21,8 @@ from apps.listings.serializers import (
     description=(
         'The most frequent search keywords, most popular first. Popularity is the number of **different '
         'signed-in users** who searched for a keyword, so repeating a search does not raise it. '
-        'Anonymous searches are not counted. The list is not paginated.'
+        'Anonymous searches and searches made only with filters (no keyword) are not counted. '
+        'The list is not paginated.'
     ),
     auth=[],
     parameters=[OpenApiParameter(
@@ -48,6 +49,7 @@ class PopularSearchesView(APIView):
         # the groups would split into every row and the counters would always be 1.
         queryset = (
             SearchQuery.objects.filter(user__isnull=False)
+            .exclude(keyword='')  # searches made only with filters have no keyword
             .values('keyword')
             .annotate(count=Count('user', distinct=True))
             .order_by('-count', 'keyword')[:params.validated_data['limit']]
@@ -58,7 +60,10 @@ class PopularSearchesView(APIView):
 @extend_schema_view(get=extend_schema(
     tags=[TAG_SEARCH],
     summary='List my search history',
-    description='Keywords the current user searched for, newest first. Paginated.',
+    description=(
+        'Searches of the current user, newest first, with the filters used (`null` = filter not used; '
+        '`keyword` is empty for a search made only with filters). Paginated.'
+    ),
     responses={200: SearchQuerySerializer, 401: ERR_UNAUTHORIZED},
 ))
 class MySearchesView(ListAPIView):

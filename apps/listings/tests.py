@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.db import IntegrityError, transaction
 from rest_framework.test import APIClient
 
 from apps.bookings.choices.statuses import BookingStatus
@@ -452,8 +453,46 @@ class SearchHistoryTests(BaseAPITestCase):
 
     def test_requests_without_search_are_not_saved(self):
         APIClient().get(LISTINGS)
-        APIClient().get(f'{LISTINGS}?search=&city=berlin')
+        APIClient().get(f'{LISTINGS}?search=&city=')
+        APIClient().get(f'{LISTINGS}?ordering=price&page=1')  # sorting alone is not a search
         self.assertEqual(SearchQuery.objects.count(), 0)
+
+    def test_filter_only_search_is_saved_with_empty_keyword(self):
+        client_for(self.tenant).get(f'{LISTINGS}?city=%20Berlin%20&district=Mitte')
+        entry = SearchQuery.objects.get()
+        self.assertEqual((entry.keyword, entry.city, entry.district), ('', 'berlin', 'mitte'))
+        self.assertEqual((entry.price_min, entry.rooms_min, entry.housing_type), (None, None, None))
+        self.assertEqual(entry.user, self.tenant)
+
+    def test_all_filters_are_saved(self):
+        APIClient().get(f'{LISTINGS}?search=Balkon&price_min=0&price_max=150.5&rooms_min=1&rooms_max=3'
+                        '&housing_type=apartment,house&ordering=-price')
+        entry = SearchQuery.objects.get()
+        self.assertEqual((entry.keyword, entry.price_min, entry.price_max), ('balkon', 0, Decimal('150.50')))
+        self.assertEqual((entry.rooms_min, entry.rooms_max, entry.housing_type), (1, 3, 'apartment,house'))
+
+    def test_next_pages_of_filter_search_are_not_saved(self):
+        APIClient().get(f'{LISTINGS}?city=berlin&page=2')
+        self.assertEqual(SearchQuery.objects.count(), 0)
+
+    def test_my_history_shows_filters(self):
+        client = client_for(self.tenant)
+        client.get(f'{LISTINGS}?city=Berlin&rooms_min=2')
+        item = client.get(f'{LISTINGS}searches/my/').json()['results'][0]
+        self.assertEqual((item['keyword'], item['city'], item['rooms_min']), ('', 'berlin', 2))
+        self.assertEqual((item['district'], item['price_min'], item['housing_type']), (None, None, None))
+
+    def test_popular_ignores_filter_only_searches(self):
+        client_for(self.tenant).get(f'{LISTINGS}?city=berlin')
+        client_for(self.tenant).get(f'{LISTINGS}?search=balkon')
+        self.assertEqual(APIClient().get(f'{LISTINGS}searches/popular/').json(),
+                         [{'keyword': 'balkon', 'count': 1}])
+
+    def test_database_rejects_empty_search_and_bad_values(self):
+        for values in ({}, {'keyword': 'x', 'price_min': -1}, {'keyword': 'x', 'rooms_max': 51},
+                       {'keyword': 'x', 'rooms_min': 0}, {'city': ''}):
+            with self.subTest(values=values), self.assertRaises(IntegrityError), transaction.atomic():
+                SearchQuery.objects.create(**values)
 
     def test_invalid_requests_are_not_saved(self):
         APIClient().get(f'{LISTINGS}?search=berlin&price_min=abc')

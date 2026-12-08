@@ -102,8 +102,8 @@ OPTIONAL_JWT = [{}, {'jwtAuth': []}]
         description=(
             'Public list of **active** listings (listings of deactivated landlords are not shown) with filtering, keyword search, sorting and pagination. '
             'No token is needed. All filters are optional and can be combined. Invalid filter values '
-            'return 400. A keyword search on the first page is saved to the search history '
-            '(and counted for popular searches when a token is sent).'
+            'return 400. A search with a keyword or any filter on the first page is saved to the search history '
+            '(a keyword search is also counted for popular searches when a token is sent).'
         ),
         parameters=LISTING_FILTER_PARAMETERS,
         auth=OPTIONAL_JWT,
@@ -159,16 +159,32 @@ class ListingListCreateView(ListCreateAPIView):
         return response
 
     def _save_search_history(self, request):
+        params = self.filter_params
         # Normalize: lower case and a single space between words, so that
-        # "Berlin  Balkon" and "berlin balkon" count as one query.
-        keyword = ' '.join(self.filter_params.get('search', '').lower().split())
-        if not keyword:
+        # "Berlin  Balkon" and "berlin balkon" count as one query. City and district the same way.
+        def normalize(value):
+            return ' '.join(value.lower().split()) or None
+
+        criteria = {
+            'keyword': normalize(params.get('search', '')) or '',
+            'city': normalize(params.get('city', '')),
+            'district': normalize(params.get('district', '')),
+            # 0 is a real filter value, so presence is checked by key, not by truthiness.
+            'price_min': params.get('price_min'),
+            'price_max': params.get('price_max'),
+            'rooms_min': params.get('rooms_min'),
+            'rooms_max': params.get('rooms_max'),
+            # The list as the filter accepts it: "apartment,house".
+            'housing_type': ','.join(params.get('housing_type', [])) or None,
+        }
+        # ordering and page are not search criteria: only sorting or paging alone is not a search.
+        if not any(value not in (None, '') for value in criteria.values()):
             return
         # Paging through the results of the same search (?page=2...) is not a new search.
         if request.query_params.get('page') not in (None, '', '1'):
             return
         SearchQuery.objects.create(
-            keyword=keyword,
+            **criteria,
             user=request.user if request.user.is_authenticated else None,
         )
 
