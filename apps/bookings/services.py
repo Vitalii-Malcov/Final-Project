@@ -5,6 +5,7 @@ in ALLOWED_TRANSITIONS. Here they are assembled into actions: each function runs
 one transaction and takes locks, so that parallel requests cannot bypass the checks.
 Views only parse the request and check permissions, and call all the logic from here.
 """
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Q
@@ -118,7 +119,7 @@ def confirm_booking(booking_id, landlord):
         listing_id = Booking.objects.values_list('listing_id', flat=True).get(
             pk=booking_id, listing__owner=landlord,
         )
-        lock_listing(listing_id)
+        listing = lock_listing(listing_id)
 
         # STEP 2. Re-read the booking ALREADY under the lock: while we waited, a neighbouring confirm
         # may have rejected exactly this request, and the status from the first read is stale.
@@ -130,6 +131,13 @@ def confirm_booking(booking_id, landlord):
         )
         if booking.is_expired:
             raise BookingConflict('Booking request has expired.')
+        # A hidden listing (or one of a deactivated owner) cannot be booked. Hiding rejects its pending
+        # requests, so this only catches a request that slipped through. The owner is re-read with a lock:
+        # a plain read could return a stale snapshot of the user row.
+        owner_active = get_user_model().objects.select_for_update().filter(
+            pk=listing.owner_id, is_active=True).exists()
+        if not (listing.is_active and owner_active):
+            raise BookingConflict('Listing is not available for booking.')
 
         # STEP 3. Confirm, but first check the booking rules in the new status:
         # conflict with another confirmed booking -> 409.

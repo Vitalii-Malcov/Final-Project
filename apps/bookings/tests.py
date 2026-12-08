@@ -19,6 +19,7 @@ from apps.core.tests import (
     make_user,
 )
 from apps.users.choices.roles import Role
+from apps.users.services import deactivate_user
 
 BOOKINGS = f'{API}bookings/'
 
@@ -531,3 +532,48 @@ class ConcurrentConfirmTests(BaseAPITransactionTestCase):
             self.assertEqual(sorted(statuses), [200, 409], f'round {round_number}: {statuses}')
             self.assertEqual(Booking.objects.filter(listing=listing, status=BookingStatus.CONFIRMED).count(), 1)
             self.assertEqual(Booking.objects.filter(listing=listing, status=BookingStatus.REJECTED).count(), 1)
+
+
+class HiddenListingRequestsTests(BookingTestBase):
+    def status_of(self, booking):
+        booking.refresh_from_db()
+        return booking.status
+
+    def toggle(self, is_active):
+        return client_for(self.landlord).patch(
+            f'{API}listings/{self.listing.pk}/toggle-status/', {'is_active': is_active}, format='json')
+
+    def test_hiding_rejects_pending_and_keeps_confirmed(self):
+        pending = make_booking(self.listing, self.tenant, 10, 13)
+        confirmed = make_booking(self.listing, self.tenant2, 20, 23, BookingStatus.CONFIRMED)
+        other = make_booking(make_listing(self.landlord, title='Other'), self.tenant, 10, 13)
+        self.assertEqual(self.toggle(False).status_code, 200)
+        self.assertEqual(self.status_of(pending), 'rejected')
+        self.assertEqual(self.status_of(confirmed), 'confirmed')  # an obligation to the tenant
+        self.assertEqual(self.status_of(other), 'pending')        # other listings are not affected
+
+    def test_showing_again_does_not_touch_bookings(self):
+        self.toggle(False)
+        self.assertEqual(self.toggle(True).status_code, 200)
+        pending = make_booking(self.listing, self.tenant, 10, 13)
+        self.assertEqual(self.toggle(True).status_code, 200)
+        self.assertEqual(self.status_of(pending), 'pending')
+
+    def test_confirm_on_hidden_listing_is_409(self):
+        pending = make_booking(self.listing, self.tenant, 10, 13)
+        # Hidden directly in the DB: this is a request that slipped past the automatic rejection.
+        type(self.listing).objects.filter(pk=self.listing.pk).update(is_active=False)
+        response = client_for(self.landlord).patch(url(pending, 'confirm/'))
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()['detail'], 'Listing is not available for booking.')
+        self.assertEqual(self.status_of(pending), 'pending')
+
+    def test_deactivating_owner_rejects_pending_requests(self):
+        second = make_listing(self.landlord, title='Second')
+        pending = [make_booking(self.listing, self.tenant, 10, 13), make_booking(second, self.tenant2, 10, 13)]
+        confirmed = make_booking(self.listing, self.tenant2, 20, 23, BookingStatus.CONFIRMED)
+        foreign = make_booking(make_listing(self.other_landlord), self.tenant, 10, 13)
+        deactivate_user(self.landlord)
+        self.assertEqual([self.status_of(b) for b in pending], ['rejected', 'rejected'])
+        self.assertEqual(self.status_of(confirmed), 'confirmed')
+        self.assertEqual(self.status_of(foreign), 'pending')
