@@ -12,7 +12,6 @@ from django.urls import URLPattern, URLResolver, get_resolver
 from drf_spectacular.drainage import GENERATOR_STATS
 from drf_spectacular.generators import SchemaGenerator
 from drf_spectacular.validation import validate_schema
-from rest_framework.test import APITestCase
 
 from apps.bookings.serializers import BOOKING_STATES
 from apps.bookings.choices.statuses import BookingStatus
@@ -274,7 +273,7 @@ class DocumentationPagesTests(BaseAPITestCase):
 
 
 @FAST_HASHER
-class DocumentedExamplesWorkTests(APITestCase):
+class DocumentedExamplesWorkTests(BaseAPITestCase):
     """Die Beispiele aus der Dokumentation müssen mit der echten API funktionieren."""
 
     @classmethod

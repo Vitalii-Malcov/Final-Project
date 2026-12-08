@@ -1,4 +1,7 @@
+from unittest import mock
+
 from django.contrib.auth.models import Group
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
 from rest_framework_simplejwt.tokens import AccessToken
@@ -286,3 +289,67 @@ class AdminRolesTests(BaseAPITestCase):
         })
         self.assertEqual(response.status_code, 302, getattr(response, 'context', None) and response.context['adminform'].form.errors)
         self.assertEqual(User.objects.get(email='new@example.com').roles, ['landlord'])
+
+
+class ThrottlingTests(BaseAPITestCase):
+    """Rate limits of the auth endpoints. The cache is emptied before every test (see ClearCacheMixin)."""
+
+    def setUp(self):
+        self.user = make_user('rate@example.com')
+
+    def login(self, email='rate@example.com', password=PASSWORD):
+        return APIClient().post(LOGIN, {'email': email, 'password': password}, format='json')
+
+    def test_eleventh_login_for_one_email_in_a_minute_is_429(self):
+        for attempt in range(10):
+            self.assertEqual(self.login(password='wrong').status_code, 401, attempt)
+        response = self.login()  # even the right password is refused now
+        self.assertEqual(response.status_code, 429)
+        self.assertIn('Retry-After', response)
+        self.assertGreater(int(response['Retry-After']), 0)
+        self.assertIn('throttled', response.json()['detail'])
+
+    def test_email_limit_ignores_case_and_spaces_but_not_other_emails(self):
+        for email in ('rate@example.com', 'RATE@example.com', ' Rate@Example.com ') * 3 + ('rate@example.com',):
+            self.assertEqual(self.login(email, 'wrong').status_code, 401)
+        self.assertEqual(self.login('Rate@example.com').status_code, 429)
+        make_user('other@example.com')
+        self.assertEqual(self.login('other@example.com').status_code, 200)  # another address is not affected
+
+    def test_login_without_usable_email_is_not_limited_by_email(self):
+        # The IP limit is raised so that only the email limit is under test.
+        with mock.patch.dict(SimpleRateThrottle.THROTTLE_RATES, {'login_ip': '1000/min'}):
+            for body in ({}, {'email': ''}, {'email': 5}, {'email': None}):
+                for _ in range(12):
+                    self.assertEqual(APIClient().post(LOGIN, body, format='json').status_code, 400)
+
+    def test_login_ip_limit_counts_all_emails(self):
+        with mock.patch.dict(SimpleRateThrottle.THROTTLE_RATES, {'login_ip': '3/min'}):
+            for number in range(3):
+                self.assertEqual(self.login(f'nobody{number}@example.com', 'x').status_code, 401)
+            self.assertEqual(self.login('nobody9@example.com', 'x').status_code, 429)
+
+    def test_register_is_limited(self):
+        with mock.patch.dict(SimpleRateThrottle.THROTTLE_RATES, {'register': '2/hour'}):
+            for number in range(2):
+                response = APIClient().post(REGISTER, register_payload(email=f'new{number}@example.com'), format='json')
+                self.assertEqual(response.status_code, 201)
+            response = APIClient().post(REGISTER, register_payload(email='new9@example.com'), format='json')
+            self.assertEqual(response.status_code, 429)
+            self.assertIn('Retry-After', response)
+
+    def test_refresh_is_limited(self):
+        with mock.patch.dict(SimpleRateThrottle.THROTTLE_RATES, {'refresh': '2/min'}):
+            for _ in range(2):
+                self.assertEqual(APIClient().post(REFRESH, {'refresh': 'garbage'}, format='json').status_code, 401)
+            self.assertEqual(APIClient().post(REFRESH, {'refresh': 'garbage'}, format='json').status_code, 429)
+
+    def test_other_endpoints_are_not_throttled(self):
+        client = client_for(self.user)
+        for _ in range(60):
+            self.assertEqual(client.get(ME).status_code, 200)
+
+    def test_cache_is_cleared_between_tests(self):
+        # Runs after the tests above in any order: a fresh test starts with fresh counters.
+        for _ in range(10):
+            self.assertEqual(self.login(password='wrong').status_code, 401)

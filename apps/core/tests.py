@@ -3,6 +3,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 from django.contrib.auth.models import Group, Permission
+from django.core.cache import cache
 from django.test import RequestFactory, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase, APITransactionTestCase
@@ -81,13 +82,23 @@ def client_for(user=None):
     return client
 
 
+class ClearCacheMixin:
+    """Empties the cache before every test: the throttle counters live there, and the many logins and
+    registrations of the whole suite would otherwise run into the rate limits. Done in run(), not in
+    setUp(), so subclasses that override setUp() without calling super() are covered too."""
+
+    def run(self, result=None):
+        cache.clear()
+        return super().run(result)
+
+
 @FAST_HASHER
-class BaseAPITestCase(APITestCase):
+class BaseAPITestCase(ClearCacheMixin, APITestCase):
     pass
 
 
 @FAST_HASHER
-class BaseAPITransactionTestCase(APITransactionTestCase):
+class BaseAPITransactionTestCase(ClearCacheMixin, APITransactionTestCase):
     """For tests with threads: transactions are really committed, as in production.
 
     serialized_rollback: after each such test the tables are cleared (flush), and together with

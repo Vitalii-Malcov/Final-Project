@@ -83,6 +83,14 @@ ERR_CONFLICT = _error(
     'The request conflicts with the current state of the object.',
     'The listing is already booked for these dates.',
 )
+ERR_THROTTLED = OpenApiResponse(
+    response=ErrorDetailSerializer,
+    description=('Too many requests (rate limit). The `Retry-After` response header holds the number of seconds '
+                 'to wait before the next try.'),
+    examples=[OpenApiExample(
+        'Throttled', value={'detail': 'Request was throttled. Expected available in 42 seconds.'},
+        response_only=True)],
+)
 
 
 def validation_error(example):

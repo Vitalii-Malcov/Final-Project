@@ -127,6 +127,17 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'  # collectstatic gathers the files here i
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'  # for service tables (blacklist etc.)
 
+# True only on the server behind Nginx (see the production block at the end of this file).
+USE_HTTPS = env.bool('USE_HTTPS', default=False)
+
+# --- Cache -----------------------------------------------------------------------
+# Throttle counters live in the cache. Local memory is enough for this project, but every Gunicorn worker
+# has its OWN cache, so the effective limit is roughly (limit x number of workers). On the server Nginx
+# additionally applies limit_req in front of Gunicorn. For one shared counter switch to a shared cache.
+CACHES = {
+    'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'},
+}
+
 # --- DRF and JWT ---------------------------------------------------------------
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
@@ -143,6 +154,19 @@ REST_FRAMEWORK = {
     ],
     # Schema-Generator für die API-Dokumentation (drf-spectacular).
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    # Rate limits only for the auth endpoints (the rest of the API is not throttled). The scopes are used by
+    # apps/users/throttling.py and the views; a rate is "number/period" (second, minute, hour, day).
+    'DEFAULT_THROTTLE_RATES': {
+        'login_email': env('THROTTLE_LOGIN_EMAIL', default='10/min'),  # per email address, any IP
+        'login_ip': env('THROTTLE_LOGIN_IP', default='30/min'),        # per client IP, any email
+        'register': env('THROTTLE_REGISTER', default='20/hour'),
+        'refresh': env('THROTTLE_REFRESH', default='30/min'),
+    },
+    # Without this every client on the server would look like ONE IP, the address of Nginx, and share a limit.
+    # With 1 proxy DRF takes the client IP from the X-Forwarded-For header; Nginx overwrites that header
+    # with $remote_addr (deploy/nginx/proxy_params_app), so a client cannot fake its IP.
+    # Without a proxy (local runs) the header is not trusted and REMOTE_ADDR is used.
+    'NUM_PROXIES': 1 if USE_HTTPS else None,
 }
 
 # --- OpenAPI-Dokumentation (drf-spectacular) -----------------------------------
@@ -231,7 +255,7 @@ if REVIEW_PERIOD_DAYS < 1:
 # --- Produktion: HTTPS hinter Nginx (AWS EC2) --------------------------------
 # USE_HTTPS=True nur auf dem Server setzen. Lokal bleibt der Wert False, damit
 # Entwicklung und Tests ohne HTTPS weiterhin funktionieren.
-USE_HTTPS = env.bool('USE_HTTPS', default=False)
+# (USE_HTTPS itself is read above, next to REST_FRAMEWORK: the throttling settings depend on it.)
 if USE_HTTPS:
     # Nginx beendet TLS und meldet das Schema über X-Forwarded-Proto an Gunicorn.
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')

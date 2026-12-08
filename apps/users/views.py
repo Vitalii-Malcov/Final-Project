@@ -3,6 +3,7 @@ from rest_framework import status
 from rest_framework.generics import CreateAPIView, RetrieveAPIView
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -12,12 +13,14 @@ from apps.core.openapi import (
     ERR_UNAUTHORIZED,
     TAG_AUTH,
     TAG_USERS,
+    ERR_THROTTLED,
     ErrorDetailSerializer,
     TokenPairResponseSerializer,
     TokenRefreshSerializer,
     TokenRefreshResponseSerializer,
     validation_error,
 )
+from apps.users.throttling import LoginEmailThrottle
 from apps.users.serializers import (
     AddRoleSerializer,
     LoginSerializer,
@@ -51,12 +54,15 @@ from apps.users.serializers import (
     responses={
         201: RegisterSerializer,
         400: validation_error({'email': ['A user with this email already exists.']}),
+        429: ERR_THROTTLED,
     },
 ))
 class RegisterView(CreateAPIView):
     serializer_class = RegisterSerializer
     permission_classes = [AllowAny]
     authentication_classes = []  # no token needed; a broken token in the header must not interfere with registration
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'register'
 
 
 @extend_schema_view(post=extend_schema(
@@ -65,7 +71,8 @@ class RegisterView(CreateAPIView):
     description=(
         'Exchanges email and password for a JWT token pair. Use the `access` token in the '
         '**Authorize** dialog. The `access` token expires after 30 minutes, the `refresh` token after 7 days. '
-        'The email is case-insensitive.'
+        'The email is case-insensitive. Rate limited per email address and per IP: too many attempts give 429 '
+        'with a `Retry-After` header.'
     ),
     auth=[],
     examples=[OpenApiExample('Sign in', value={'email': 'anna@example.com', 'password': 'S3cure-Passw0rd!'},
@@ -73,6 +80,7 @@ class RegisterView(CreateAPIView):
     responses={
         200: TokenPairResponseSerializer,
         400: validation_error({'password': ['This field is required.']}),
+        429: ERR_THROTTLED,
         401: OpenApiResponse(
             response=ErrorDetailSerializer,
             description='Wrong email or password, or the account is inactive.',
@@ -86,6 +94,9 @@ class LoginView(TokenObtainPairView):
     serializer_class = LoginSerializer
     permission_classes = [AllowAny]
     authentication_classes = []
+    # Two independent limits: per email (guessing one account's password) and per IP (guessing many accounts).
+    throttle_classes = [LoginEmailThrottle, ScopedRateThrottle]
+    throttle_scope = 'login_ip'
 
 
 @extend_schema_view(post=extend_schema(
@@ -93,13 +104,15 @@ class LoginView(TokenObtainPairView):
     summary='Refresh the access token',
     description=(
         'Exchanges a valid refresh token for a new access token **and a new refresh token**. '
-        'The submitted refresh token is blacklisted (token rotation), so always store the new one.'
+        'The submitted refresh token is blacklisted (token rotation), so always store the new one. '
+        'Rate limited per IP: too many requests give 429.'
     ),
     auth=[],
     request=TokenRefreshSerializer,
     responses={
         200: TokenRefreshResponseSerializer,
         400: validation_error({'refresh': ['This field is required.']}),
+        429: ERR_THROTTLED,
         401: OpenApiResponse(
             response=ErrorDetailSerializer,
             description='The refresh token is invalid, expired or already blacklisted.',
@@ -112,6 +125,8 @@ class LoginView(TokenObtainPairView):
 class RefreshView(TokenRefreshView):
     permission_classes = [AllowAny]
     authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'refresh'
 
 
 @extend_schema_view(post=extend_schema(
