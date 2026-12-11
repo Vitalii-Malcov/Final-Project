@@ -2,8 +2,8 @@ from django.db import models
 
 
 class HousingType(models.TextChoices):
-    APARTMENT = 'apartment', 'Квартира'
-    HOUSE = 'house', 'Дом'
-    STUDIO = 'studio', 'Студия'
-    ROOM = 'room', 'Комната'
-    TOWNHOUSE = 'townhouse', 'Таунхаус'
+    APARTMENT = 'apartment', 'Apartment'
+    HOUSE = 'house', 'House'
+    STUDIO = 'studio', 'Studio'
+    ROOM = 'room', 'Room'
+    TOWNHOUSE = 'townhouse', 'Townhouse'

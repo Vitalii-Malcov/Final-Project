@@ -103,7 +103,7 @@ class Listing(UUIDv7Model, TimeStampedModel):
     price = models.DecimalField(
         max_digits=10, decimal_places=2,
         validators=[MinValueValidator(Decimal('1'))],
-        help_text='Цена за ночь',
+        help_text='Price per night',
     )
     rooms = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(50)])
     housing_type = models.CharField(max_length=16, choices=HousingType.choices)

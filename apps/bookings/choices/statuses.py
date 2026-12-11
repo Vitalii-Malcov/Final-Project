@@ -2,9 +2,9 @@ from django.db import models
 
 
 class BookingStatus(models.TextChoices):
-    PENDING = 'pending', 'Ожидает подтверждения'
-    CONFIRMED = 'confirmed', 'Подтверждено'
-    REJECTED = 'rejected', 'Отклонено арендодателем'
+    PENDING = 'pending', 'Pending confirmation'
+    CONFIRMED = 'confirmed', 'Confirmed'
+    REJECTED = 'rejected', 'Rejected by the landlord'
     CANCELLED = 'cancelled', 'Cancelled'
 
 

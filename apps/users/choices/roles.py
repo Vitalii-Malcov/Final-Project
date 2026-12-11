@@ -12,5 +12,8 @@ class Role(models.TextChoices):
     (Role.choices) live in one place: they are used by serializers and the admin.
     """
 
-    TENANT = 'tenant', 'Арендатор'
-    LANDLORD = 'landlord', 'Арендодатель'
+    # The labels must differ from CancelledBy (apps/bookings/choices/statuses.py): drf-spectacular
+    # identifies an enum by its (value, label) pairs, and two identical sets would make
+    # ENUM_NAME_OVERRIDES ambiguous (RoleEnum vs CancelledByEnum).
+    TENANT = 'tenant', 'Tenant (renter)'
+    LANDLORD = 'landlord', 'Landlord (owner)'
