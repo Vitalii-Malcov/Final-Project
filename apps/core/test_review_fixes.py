@@ -1,7 +1,7 @@
-"""Regression-тесты по замечаниям независимого Code Review (03.12.2026).
+"""Regression tests for the findings of the independent code review (03.12.2026).
 
-Каждый класс закрепляет одну найденную проблему. Конкурентные тесты работают на настоящей MySQL
-(транзакции реально коммитятся), как и существующий ConcurrentConfirmTests.
+Each class pins down one problem that was found. The concurrency tests run on a real MySQL
+(the transactions really commit), like the existing ConcurrentConfirmTests.
 """
 import importlib
 import os
@@ -53,7 +53,7 @@ def login(email):
     return APIClient().post(LOGIN, {'email': email, 'password': PASSWORD}, format='json')
 
 
-# ------------------------------------------------- 2.3 деактивированный арендодатель
+# ------------------------------------------------- 2.3 deactivated landlord
 
 class DeactivatedOwnerVisibilityTests(BaseAPITestCase):
     def setUp(self):
@@ -69,16 +69,16 @@ class DeactivatedOwnerVisibilityTests(BaseAPITestCase):
         return {item['id'] for item in body['results']}
 
     def test_listings_of_deactivated_owner_are_hidden(self):
-        # Бронь и отзыв существуют до деактивации: они должны сохраниться.
+        # The booking and the review exist before deactivation: they must be preserved.
         booking = make_booking(self.visible, self.tenant, -10, -7, BookingStatus.CONFIRMED)
         make_review(self.visible, self.tenant, 5)
         view_before = ListingView.objects.count()
-        bookings_before = Booking.objects.filter(listing=self.visible).count()  # включая бронь под отзыв
+        bookings_before = Booking.objects.filter(listing=self.visible).count()  # including the booking behind the review
         self.assertIn(str(self.visible.pk), self.ids(LISTINGS))
 
         deactivate_user(self.landlord)
 
-        # Публичный список, фильтры, поиск, популярные.
+        # Public list, filters, search, popular listings.
         for path in (LISTINGS, f'{LISTINGS}?city=Berlin', f'{LISTINGS}?price_min=1&order_by=price',
                      f'{LISTINGS}?housing_type=apartment', f'{LISTINGS}popular/'):
             with self.subTest(path=path):
@@ -88,20 +88,20 @@ class DeactivatedOwnerVisibilityTests(BaseAPITestCase):
                 self.assertIn(str(self.other.pk), found)
         self.assertNotIn(str(self.visible.pk), self.ids(f'{LISTINGS}?search=unique'))
 
-        # Детальный просмотр и отзывы: 404 и для анонима, и для арендатора.
+        # Detail view and reviews: 404 for both the anonymous user and the tenant.
         for client in (self.anon, client_for(self.tenant)):
             self.assertEqual(client.get(f'{LISTINGS}{self.visible.pk}/').status_code, 404)
             self.assertEqual(client.get(f'{LISTINGS}{self.visible.pk}/reviews/').status_code, 404)
-        self.assertEqual(ListingView.objects.count(), view_before)  # просмотр скрытого не записан
+        self.assertEqual(ListingView.objects.count(), view_before)  # the view of a hidden listing was not recorded
 
-        # Новое бронирование запрещено тем же ответом, что и для скрытого объявления.
+        # A new booking is rejected with the same response as for a hidden listing.
         response = client_for(self.tenant).post(
             BOOKINGS, {'listing': str(self.visible.pk), 'start_date': future_day(30), 'end_date': future_day(32)},
             format='json')
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json(), {'listing': ['Listing not found or not available for booking.']})
 
-        # Данные не тронуты: Listing.is_active не менялся, история сохранилась.
+        # The data is untouched: Listing.is_active was not changed, the history is preserved.
         self.visible.refresh_from_db()
         self.assertTrue(self.visible.is_active)
         self.assertTrue(Booking.objects.filter(pk=booking.pk, status=BookingStatus.CONFIRMED).exists())
@@ -111,8 +111,8 @@ class DeactivatedOwnerVisibilityTests(BaseAPITestCase):
         deactivate_user(self.landlord)
         activate_user(self.landlord)
         found = self.ids(LISTINGS)
-        self.assertIn(str(self.visible.pk), found)                  # был активен -> снова виден
-        self.assertNotIn(str(self.hidden_by_owner.pk), found)       # скрыт владельцем -> остаётся скрытым
+        self.assertIn(str(self.visible.pk), found)                  # was active -> visible again
+        self.assertNotIn(str(self.hidden_by_owner.pk), found)       # hidden by the owner -> stays hidden
         self.assertEqual(self.anon.get(f'{LISTINGS}{self.visible.pk}/').status_code, 200)
         self.assertEqual(self.anon.get(f'{LISTINGS}{self.visible.pk}/reviews/').status_code, 200)
         response = client_for(self.tenant).post(
@@ -122,7 +122,7 @@ class DeactivatedOwnerVisibilityTests(BaseAPITestCase):
 
     def test_my_listings_still_shows_own_listings_after_reactivation(self):
         deactivate_user(self.landlord)
-        self.assertEqual(login('owner@example.com').status_code, 401)  # деактивированный не войдёт
+        self.assertEqual(login('owner@example.com').status_code, 401)  # a deactivated user cannot sign in
         activate_user(self.landlord)
         response = client_for(self.landlord).get(f'{LISTINGS}my/')
         self.assertEqual(response.status_code, 200)
@@ -130,7 +130,7 @@ class DeactivatedOwnerVisibilityTests(BaseAPITestCase):
                          {str(self.visible.pk), str(self.hidden_by_owner.pk)})
 
 
-# ----------------------------------------- 2.4 деактивация пользователя и токены
+# ----------------------------------------- 2.4 user deactivation and tokens
 
 class DeactivationTokenTests(BaseAPITestCase):
     def setUp(self):
@@ -141,7 +141,7 @@ class DeactivationTokenTests(BaseAPITestCase):
         deactivate_user(self.user)
         self.assertEqual(login('tok@example.com').status_code, 401)
         self.assertEqual(APIClient().post(REFRESH, {'refresh': self.tokens['refresh']}, format='json').status_code, 401)
-        self.assertEqual(client_for(self.user).get(ME).status_code, 401)  # access-токен не работает
+        self.assertEqual(client_for(self.user).get(ME).status_code, 401)  # the access token does not work
         self.assertEqual(
             BlacklistedToken.objects.filter(token__user=self.user).count(),
             OutstandingToken.objects.filter(user=self.user).count())
@@ -149,13 +149,13 @@ class DeactivationTokenTests(BaseAPITestCase):
     def test_reactivation_does_not_restore_refresh_tokens(self):
         deactivate_user(self.user)
         activate_user(self.user)
-        self.assertEqual(login('tok@example.com').status_code, 200)       # новый вход работает
+        self.assertEqual(login('tok@example.com').status_code, 200)       # a new sign-in works
         self.assertEqual(APIClient().post(REFRESH, {'refresh': self.tokens['refresh']}, format='json').status_code, 401)
 
     def test_access_token_after_reactivation_known_limitation(self):
-        # Ограничение текущей JWT-архитектуры (задокументировано): access-токен не отзывается,
-        # он лишь не принимается, пока пользователь неактивен. После повторной активации тот же
-        # токен снова действителен до конца срока жизни (30 минут).
+        # A limitation of the current JWT architecture (documented): the access token is not revoked,
+        # it is only not accepted while the user is inactive. After reactivation the same
+        # token is valid again until the end of its lifetime (30 minutes).
         access = self.tokens['access']
         deactivate_user(self.user)
         header = {'HTTP_AUTHORIZATION': f'Bearer {access}'}
@@ -177,7 +177,7 @@ class AdminDeactivationTests(BaseAPITestCase):
         self.assertNotIn('is_active', response.context['adminform'].form.fields)
 
     def test_posting_is_active_in_form_does_not_change_status(self):
-        # Даже если подделать POST, поле не принимается формой: обхода deactivate_user нет.
+        # Even if the POST is forged, the form does not accept the field: deactivate_user cannot be bypassed.
         self.client.post(f'/admin/users/user/{self.user.pk}/change/', {
             'email': self.user.email, 'first_name': 'Test', 'last_name': 'User', 'phone': '',
             'is_active': '', 'date_joined_0': '2026-01-01', 'date_joined_1': '10:00:00',
@@ -199,7 +199,7 @@ class AdminDeactivationTests(BaseAPITestCase):
         self.assertEqual(APIClient().post(REFRESH, {'refresh': tokens['refresh']}, format='json').status_code, 401)
 
 
-# --------------------------------------------------------- 2.5 нормализация email
+# --------------------------------------------------------- 2.5 email normalization
 
 class EmailNormalizationTests(BaseAPITestCase):
     def setUp(self):
@@ -244,11 +244,11 @@ class EmailNormalizationTests(BaseAPITestCase):
         response = self.client.post('/admin/users/user/add/', {
             'email': 'TAKEN@example.com', 'first_name': 'N', 'last_name': 'U', 'phone': '',
             'groups': [Group.objects.get(name='tenant').pk], 'password1': PASSWORD, 'password2': PASSWORD})
-        self.assertEqual(response.status_code, 200)  # форма вернулась с ошибкой, а не 500/302
+        self.assertEqual(response.status_code, 200)  # the form came back with an error, not 500/302
         self.assertEqual(User.objects.filter(email__iexact='taken@example.com').count(), 1)
 
 
-# ------------------------------------------------------------ 2.8 HEAD и просмотры
+# ------------------------------------------------------------ 2.8 HEAD and views
 
 class HeadDoesNotCountViewTests(BaseAPITestCase):
     def test_head_is_not_a_view_but_get_is(self):
@@ -260,7 +260,7 @@ class HeadDoesNotCountViewTests(BaseAPITestCase):
         self.assertEqual(ListingView.objects.count(), 1)
 
 
-# ------------------------------------------------------ 2.9 настройка срока отмены
+# ------------------------------------------------------ 2.9 cancellation period setting
 
 class CancellationDeadlineSettingTests(BaseAPITestCase):
     def reload_settings(self, value):
@@ -269,7 +269,7 @@ class CancellationDeadlineSettingTests(BaseAPITestCase):
             return importlib.reload(settings_module)
 
     def tearDown(self):
-        # Возвращаем модуль настроек в исходное состояние для остальных тестов.
+        # Return the settings module to its original state for the other tests.
         import config.settings as settings_module
         importlib.reload(settings_module)
 
@@ -310,14 +310,14 @@ class TimeLimitSettingsTests(BaseAPITestCase):
 class SqlModeTests(BaseAPITestCase):
     def test_strict_mode_is_on_and_default_modes_are_kept(self):
         if connection.vendor != 'mysql':
-            self.skipTest('SQL mode есть только у MySQL')
+            self.skipTest('SQL mode exists only in MySQL')
         with connection.cursor() as cursor:
             cursor.execute('SELECT @@session.sql_mode')
             modes = set(cursor.fetchone()[0].split(','))
         self.assertTrue({'STRICT_TRANS_TABLES', 'ONLY_FULL_GROUP_BY', 'NO_ZERO_DATE'} <= modes, modes)
 
 
-# ------------------------------------------------ 2.6 гонка при регистрации (MySQL)
+# ------------------------------------------------ 2.6 race on registration (MySQL)
 
 class ConcurrentRegistrationTests(BaseAPITransactionTestCase):
     def test_two_simultaneous_registrations_give_one_user_and_one_400(self):
@@ -326,7 +326,7 @@ class ConcurrentRegistrationTests(BaseAPITransactionTestCase):
         for round_number in range(3):
             email = f'race{round_number}@example.com'
             data = {**payload, 'email': email}
-            # Оба запроса проходят предварительную проверку validate_email: пользователя ещё нет.
+            # Both requests pass the preliminary validate_email check: the user does not exist yet.
             serializers = []
             for _ in range(2):
                 serializer = RegisterSerializer(data=data)
@@ -339,7 +339,7 @@ class ConcurrentRegistrationTests(BaseAPITransactionTestCase):
                     barrier.wait()
                     serializer.save()
                     results.append('created')
-                except Exception as exc:  # noqa: BLE001 - фиксируем тип исключения для проверки
+                except Exception as exc:  # noqa: BLE001 - record the exception type for the check
                     results.append((type(exc).__name__, getattr(exc, 'detail', None)))
                 finally:
                     connections.close_all()
@@ -353,12 +353,12 @@ class ConcurrentRegistrationTests(BaseAPITransactionTestCase):
             self.assertEqual(results.count('created'), 1, results)
             failed = [r for r in results if r != 'created']
             self.assertEqual(len(failed), 1, results)
-            self.assertEqual(failed[0][0], 'ValidationError')  # не IntegrityError -> не 500
+            self.assertEqual(failed[0][0], 'ValidationError')  # not IntegrityError -> not 500
             self.assertEqual(failed[0][1], {'email': ['A user with this email already exists.']})
             self.assertEqual(User.objects.filter(email=email).count(), 1)
 
     def test_other_integrity_errors_are_not_masked(self):
-        # Если дубликата email нет, IntegrityError пробрасывается дальше.
+        # If there is no duplicate email, IntegrityError is re-raised.
         from django.db import IntegrityError
         serializer = RegisterSerializer(data={
             'first_name': 'A', 'last_name': 'B', 'email': 'x@example.com',
@@ -369,7 +369,7 @@ class ConcurrentRegistrationTests(BaseAPITransactionTestCase):
                 serializer.save()
 
 
-# ----------------------------------------- 2.7 гонка удаления объявления (MySQL)
+# ----------------------------------------- 2.7 race on deleting a listing (MySQL)
 
 class ListingDeleteTests(BaseAPITestCase):
     def setUp(self):
@@ -393,7 +393,7 @@ class ListingDeleteTests(BaseAPITestCase):
         self.assertEqual(Booking.objects.filter(listing=self.listing).count(), 1)
 
     def test_protected_error_on_delete_is_409_not_500(self):
-        # Бронь «успела появиться» между exists() и DELETE: эмулируем, обманув exists().
+        # A booking "managed to appear" between exists() and DELETE: we emulate this by fooling exists().
         make_booking(self.listing, self.tenant, 10, 12)
         with mock.patch('django.db.models.query.QuerySet.exists', return_value=False):
             response = self.delete()
@@ -404,7 +404,7 @@ class ListingDeleteTests(BaseAPITestCase):
         from apps.bookings import services
         listing_id = self.listing.pk
         self.listing.delete()
-        stale = mock.Mock(pk=listing_id)  # сериализатор успел найти объявление до удаления
+        stale = mock.Mock(pk=listing_id)  # the serializer managed to find the listing before the deletion
         with self.assertRaises(Exception) as ctx:
             services.create_booking(self.tenant, {'listing': stale, 'start_date': future_day(30), 'end_date': future_day(32)})
         self.assertEqual(ctx.exception.detail, {'listing': ['Listing not found or not available for booking.']})
@@ -442,18 +442,18 @@ class ConcurrentListingDeleteTests(BaseAPITransactionTestCase):
             self.assertNotIn(500, codes.values(), f'round {round_number}: {codes}')
             exists = Listing.objects.filter(pk=listing.pk).exists()
             bookings = Booking.objects.filter(tenant=tenant).count()
-            # Либо объявление удалено без брони (бронь получила 400), либо бронь создана и удаление дало 409.
+            # Either the listing was deleted without a booking (the booking got 400), or the booking was created and the deletion gave 409.
             if exists:
                 self.assertEqual((codes['delete'], codes['book'], bookings), (409, 201, 1), codes)
             else:
                 self.assertEqual((codes['delete'], codes['book'], bookings), (204, 400, 0), codes)
-            # Осиротевших броней нет.
+            # There are no orphaned bookings.
             self.assertFalse(Booking.objects.exclude(listing__in=Listing.objects.all()).exists())
 
 
 class MaxPriceModelTests(BaseAPITestCase):
     def test_price_per_night_field_allows_documented_maximum(self):
-        # Модель цены не менялась: 10 цифр, максимум 99 999 999.99.
+        # The price model was not changed: 10 digits, maximum 99 999 999.99.
         listing = make_listing(make_user('max@example.com', Role.LANDLORD), price=Decimal('99999999.99'))
         listing.refresh_from_db()
         self.assertEqual(listing.price, Decimal('99999999.99'))

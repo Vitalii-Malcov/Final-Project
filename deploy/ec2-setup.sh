@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
-# Einmalige Einrichtung einer frischen EC2-Instanz (Ubuntu 24.04 LTS).
-# Aufruf auf dem Server:  bash deploy/ec2-setup.sh
+# One-time setup of a fresh EC2 instance (Ubuntu 24.04 LTS).
+# Usage on the server:  bash deploy/ec2-setup.sh
 set -euo pipefail
 
 if [ "$(id -u)" -eq 0 ]; then
-  echo "Bitte als normaler Benutzer (ubuntu) ausführen, nicht als root." >&2
+  echo "Please run as a normal user (ubuntu), not as root." >&2
   exit 1
 fi
 
-echo "==> Pakete aktualisieren"
+echo "==> Updating packages"
 sudo apt-get update -y
 sudo apt-get install -y ca-certificates curl git cron
 
-echo "==> Docker und Docker Compose installieren (offizielles Skript von Docker)"
+echo "==> Installing Docker and Docker Compose (official Docker script)"
 if ! command -v docker >/dev/null 2>&1; then
   curl -fsSL https://get.docker.com | sudo sh
 fi
 sudo systemctl enable --now docker
 sudo usermod -aG docker "$USER"
 
-# Kleine Instanzen (1-2 GB RAM) brauchen beim Docker-Build Auslagerungsspeicher,
-# sonst beendet der Kernel den Build wegen Speichermangel.
+# Small instances (1-2 GB RAM) need swap space during the Docker build,
+# otherwise the kernel kills the build because of lack of memory.
 if ! swapon --show | grep -q /swapfile; then
-  echo "==> 2 GB Swap anlegen"
+  echo "==> Creating 2 GB of swap"
   sudo fallocate -l 2G /swapfile
   sudo chmod 600 /swapfile
   sudo mkswap /swapfile
@@ -30,12 +30,12 @@ if ! swapon --show | grep -q /swapfile; then
   echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
 fi
 
-# Nginx muss erneuerte Let's-Encrypt-Zertifikate neu laden. Der Certbot-Container erneuert
-# die Dateien selbst; dieser Cron-Eintrag lädt täglich die Nginx-Konfiguration neu.
+# Nginx must reload renewed Let's Encrypt certificates. The Certbot container renews
+# the files itself; this cron entry reloads the Nginx configuration daily.
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CRON_LINE="0 4 * * * cd $PROJECT_DIR && docker compose --env-file .env.production -f docker-compose.ec2.yml exec -T nginx nginx -s reload >/dev/null 2>&1"
 ( crontab -l 2>/dev/null | grep -vF "nginx -s reload"; echo "$CRON_LINE" ) | crontab -
 
 echo
-echo "Fertig. Bitte einmal ab- und wieder anmelden (damit die Gruppe 'docker' gilt),"
-echo "danach: bash deploy/make-env.sh"
+echo "Done. Please log out and log in once (so that the 'docker' group takes effect),"
+echo "then: bash deploy/make-env.sh"

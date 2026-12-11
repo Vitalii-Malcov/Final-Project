@@ -8,7 +8,7 @@ class UserManager(BaseUserManager):
 
     def _create_user(self, email, password, **extra_fields):
         if not email:
-            raise ValueError('Email обязателен.')
+            raise ValueError('Email is required.')
         # We lower-case the whole email: otherwise Bob@x.com and bob@x.com
         # would be two different accounts. (normalize_email lowers only the domain.)
         email = self.normalize_email(email).lower()
@@ -28,5 +28,5 @@ class UserManager(BaseUserManager):
         extra_fields.setdefault('is_staff', True)       # access to the admin
         extra_fields.setdefault('is_superuser', True)   # all permissions without explicit granting
         if not extra_fields['is_staff'] or not extra_fields['is_superuser']:
-            raise ValueError('У суперпользователя is_staff и is_superuser должны быть True.')
+            raise ValueError('A superuser must have is_staff and is_superuser set to True.')
         return self._create_user(email, password, **extra_fields)

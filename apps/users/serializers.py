@@ -15,7 +15,7 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = ('id', 'first_name', 'last_name', 'email', 'phone', 'roles', 'date_joined')
         read_only_fields = fields  # this serializer only returns data
-        # help_text: nur Beschreibung für die OpenAPI-Dokumentation, ändert kein Verhalten.
+        # help_text: only a description for the OpenAPI documentation, it does not change behavior.
         extra_kwargs = {
             'id': {'help_text': 'User ID (UUID).'},
             'first_name': {'help_text': 'First name.'},
@@ -102,9 +102,9 @@ class RegisterSerializer(serializers.ModelSerializer):
                 user = User.objects.create_user(**validated_data)
                 user.add_roles(*roles)
         except IntegrityError:
-            # Гонка: два запроса одновременно прошли validate_email, и второй упёрся в UNIQUE.
-            # atomic() уже откатил транзакцию и соединение пригодно. Проверка после отката
-            # отличает дубликат email от любой другой ошибки БД: чужие IntegrityError не маскируем.
+            # Race: two requests passed validate_email at the same time, and the second one hit UNIQUE.
+            # atomic() has already rolled the transaction back and the connection is usable. The check after the rollback
+            # tells an email duplicate from any other DB error: we do not mask other IntegrityErrors.
             if User.objects.filter(email__iexact=validated_data['email']).exists():
                 raise serializers.ValidationError({'email': ['A user with this email already exists.']})
             raise

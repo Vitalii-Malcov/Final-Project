@@ -21,11 +21,11 @@ class ListingQuerySet(models.QuerySet):
     """Reusable query "pieces": Listing.objects.active().with_stats()."""
 
     def active(self):
-        """Только публично видимые объявления: активные и с активным владельцем.
+        """Only publicly visible listings: active and with an active owner.
 
-        Объявления деактивированного арендодателя скрываются условием owner__is_active, а НЕ
-        изменением Listing.is_active: после повторной активации пользователя объявления,
-        которые были активны, снова видны, а скрытые владельцем остаются скрытыми.
+        The listings of a deactivated landlord are hidden by the owner__is_active condition, NOT by
+        changing Listing.is_active: after the user is reactivated, the listings that
+        were active are visible again, and those hidden by the owner stay hidden.
         """
         return self.filter(is_active=True, owner__is_active=True)
 
@@ -113,7 +113,7 @@ class Listing(UUIDv7Model, TimeStampedModel):
 
     @property
     def is_public(self):
-        """Видно ли объявление всем: оно активно и его владелец не деактивирован."""
+        """Whether the listing is visible to everyone: it is active and its owner is not deactivated."""
         return self.is_active and self.owner.is_active
 
     class Meta:

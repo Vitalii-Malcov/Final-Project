@@ -1,18 +1,18 @@
-# Nginx-Vorlage: ${DOMAIN} setzt das nginx-Image beim Start per envsubst ein
-# (nur für Variablen, die als Umgebungsvariable gesetzt sind; $host usw. bleiben unverändert).
-# Nginx beendet TLS und leitet an Gunicorn (Container "web", Port 8000) weiter.
+# Nginx template: the nginx image substitutes ${DOMAIN} at startup with envsubst
+# (only for variables set as environment variables; $host etc. stay unchanged).
+# Nginx terminates TLS and forwards to Gunicorn (container "web", port 8000).
 
-# Begrenzung der Anfragen pro IP (Antwort bei Überschreitung: HTTP 429).
-#   login:    Passwort-Raten bei Login und Django-Admin-Login: 5 pro Minute
-#   register: Massenregistrierung: 10 pro Minute
-#   refresh:  Token-Erneuerung: 30 pro Minute (Clients erneuern selten; Swagger/Demo bleiben bequem)
-#   general:  alles andere: 20 pro Sekunde
+# Limit on requests per IP (response when exceeded: HTTP 429).
+#   login:    password guessing at login and Django admin login: 5 per minute
+#   register: mass registration: 10 per minute
+#   refresh:  token refresh: 30 per minute (clients refresh rarely; Swagger/demo stay convenient)
+#   general:  everything else: 20 per second
 limit_req_zone $binary_remote_addr zone=login:10m rate=5r/m;
 limit_req_zone $binary_remote_addr zone=register:10m rate=10r/m;
 limit_req_zone $binary_remote_addr zone=refresh:10m rate=30r/m;
 limit_req_zone $binary_remote_addr zone=general:10m rate=20r/s;
 
-# HTTP: nur ACME-Challenge für Let's Encrypt, alles andere geht auf HTTPS
+# HTTP: only the ACME challenge for Let's Encrypt, everything else goes to HTTPS
 server {
     listen 80;
     server_name ${DOMAIN};
@@ -39,36 +39,36 @@ server {
     ssl_session_cache shared:SSL:10m;
     ssl_session_timeout 1d;
 
-    # Sicherheits-Header (HSTS, nosniff, X-Frame-Options) setzt Django selbst; hier keine Duplikate.
+    # Django sets the security headers (HSTS, nosniff, X-Frame-Options) itself; no duplicates here.
 
-    # Maximale Größe einer Anfrage (eine JSON-API braucht nicht mehr)
+    # Maximum size of a request (a JSON API does not need more)
     client_max_body_size 1m;
 
-    # Docker-DNS: Nginx löst den Namen "web" bei jeder Anfrage neu auf (alle 10 s aus dem Cache).
-    # Mit festem "proxy_pass http://web:8000" merkt sich Nginx die IP beim Start; nach dem
-    # Neuerstellen des Containers web (neue IP) käme dauerhaft 502 Bad Gateway.
-    # Ohne Pfad in der Variablen bleiben URI und Query-Parameter der Anfrage unverändert.
+    # Docker DNS: Nginx resolves the name "web" again on every request (from the cache every 10 s).
+    # With a fixed "proxy_pass http://web:8000" Nginx remembers the IP at startup; after the
+    # web container is re-created (new IP) the result would be a permanent 502 Bad Gateway.
+    # Without a path in the variable, the URI and query parameters of the request stay unchanged.
     resolver 127.0.0.11 valid=10s;
     set $web_upstream http://web:8000;
 
     limit_req zone=general burst=40 nodelay;
     limit_req_status 429;
 
-    # Login-Endpunkte: strenges Limit (5 pro Minute, kurzer Burst)
+    # Login endpoints: strict limit (5 per minute, short burst)
     location ~ ^/(admin/login/|api/v1/auth/login/) {
         limit_req zone=login burst=5 nodelay;
         proxy_pass $web_upstream;
         include /etc/nginx/proxy_params_app;
     }
 
-    # Registrierung: 10 pro Minute, Burst 10 (genug für Demo und die Postman-Registrierungsszenarien)
+    # Registration: 10 per minute, burst 10 (enough for the demo and the Postman registration scenarios)
     location = /api/v1/auth/register/ {
         limit_req zone=register burst=10 nodelay;
         proxy_pass $web_upstream;
         include /etc/nginx/proxy_params_app;
     }
 
-    # Token-Erneuerung: 30 pro Minute, Burst 10
+    # Token refresh: 30 per minute, burst 10
     location = /api/v1/auth/refresh/ {
         limit_req zone=refresh burst=10 nodelay;
         proxy_pass $web_upstream;

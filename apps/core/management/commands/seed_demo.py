@@ -1,24 +1,24 @@
-"""Demo-Daten für die Verteidigung: python manage.py seed_demo
+"""Demo data for the project defense: python manage.py seed_demo
 
-Was die Kommando erzeugt (alles erfunden, nichts davon sind echte Personen):
-  * 35 Nutzer: 10 Vermieter, 20 Mieter, 5 mit beiden Rollen (nie Admin);
-  * 50 Inserate in 12 deutschen Städten, alle 5 Wohnungstypen, aktive und inaktive;
-  * mehr als 100 Buchungen in allen Status (vergangen, laufend, zukünftig, abgelaufene Anfragen);
-  * Bewertungen (1-5) nur für abgeschlossene Aufenthalte;
-  * Aufrufverlauf der Inserate und Suchverlauf (daraus entstehen "beliebte" Inserate und Suchbegriffe).
+What the command creates (everything is made up, none of it are real people):
+  * 35 users: 10 landlords, 20 tenants, 5 with both roles (never admin);
+  * 50 listings in 12 German cities, all 5 housing types, active and inactive;
+  * more than 100 bookings in all statuses (past, ongoing, future, expired requests);
+  * reviews (1-5) only for completed stays;
+  * view history of the listings and search history (this produces the "popular" listings and search keywords).
 
-Eigenschaften:
-  * Idempotent: ein zweiter Lauf legt nichts doppelt an (Schlüssel: E-Mail, Adresse des Inserats;
-    Buchungen, Aufrufe und Suchen werden pro Inserat bzw. Nutzer nur einmal erzeugt).
-  * Alle Daten sind relativ zum heutigen Datum berechnet. Neue Daten für einen neuen Tag:
-    seed_demo --refresh (löscht nur Demo-Daten und erzeugt sie neu).
-  * Demo-Daten sind eindeutig markiert: E-Mail-Domain DEMO_DOMAIN. --purge löscht ausschließlich
-    Daten, die zu diesen Nutzern gehören. Echte Nutzer, der Admin und fremde Buchungen bleiben.
-  * Die Regeln der Anwendung gelten auch hier: bestätigte Buchungen eines Inserats überlappen nie,
-    Bewertungen gibt es nur für bestätigte, beendete Buchungen, ein Mieter bucht nie sein eigenes Inserat.
-  * Nur die drei Showcase-Konten (landlord01, tenant01, both01) können sich anmelden. Ihre Passwörter
-    werden zufällig erzeugt und NUR in eine lokale Datei außerhalb von Git geschrieben (nie ausgegeben).
-    Alle anderen Demo-Nutzer haben ein unbenutzbares Passwort.
+Properties:
+  * Idempotent: a second run does not create anything twice (keys: email, listing address;
+    bookings, views and searches are created only once per listing or user).
+  * All data is calculated relative to today's date. New data for a new day:
+    seed_demo --refresh (deletes only demo data and creates it again).
+  * Demo data is clearly marked: the email domain DEMO_DOMAIN. --purge deletes only
+    data that belongs to these users. Real users, the admin and other people's bookings stay.
+  * The rules of the application apply here too: confirmed bookings of a listing never overlap,
+    reviews exist only for confirmed, finished bookings, a tenant never books their own listing.
+  * Only the three showcase accounts (landlord01, tenant01, both01) can sign in. Their passwords
+    are generated randomly and written ONLY to a local file outside Git (never printed).
+    All other demo users have an unusable password.
 """
 import json
 import os
@@ -44,9 +44,9 @@ from apps.reviews.models import Review
 from apps.users.choices.roles import Role
 from apps.users.models import User
 
-# Alle Demo-Nutzer haben eine E-Mail mit dieser Domain. Daran erkennt --purge sie sicher.
+# All demo users have an email with this domain. This is how --purge recognizes them safely.
 DEMO_DOMAIN = 'demo.rental-housing.test'
-SEED = 20261203  # fester Startwert: die Struktur der Daten ist bei jedem Lauf gleich
+SEED = 20261203  # fixed seed: the structure of the data is the same on every run
 
 SHOWCASE = {'landlord': 'landlord01', 'tenant': 'tenant01', 'both': 'both01'}
 
@@ -61,7 +61,7 @@ LAST_NAMES = [
     'Werner', 'Krause', 'Lehmann', 'Köhler', 'Herrmann', 'Walter', 'König', 'Mayer', 'Huber', 'Kaiser',
 ]
 
-# Stadt -> (Stadtteile, Straßen). Die Straßennamen sind erfunden.
+# City -> (districts, streets). The street names are made up.
 CITIES = {
     'Berlin': (['Mitte', 'Prenzlauer Berg', 'Kreuzberg', 'Charlottenburg', 'Neukölln', 'Friedrichshain'],
                ['Lindenallee', 'Sonnenstraße', 'Gartenweg', 'Bahnhofstraße']),
@@ -90,7 +90,7 @@ CITIES = {
 }
 CITY_ORDER = list(CITIES)
 
-# Wohnungstyp -> (Zimmer von/bis, Preis pro Nacht von/bis, Artikel für den Titel)
+# Housing type -> (rooms from/to, price per night from/to, noun for the title)
 TYPE_RULES = {
     HousingType.APARTMENT: ((1, 4), (70, 180), 'apartment'),
     HousingType.HOUSE: ((3, 7), (120, 320), 'house'),
@@ -105,7 +105,7 @@ FEATURES = [
     'a quiet courtyard', 'good public transport connections', 'modern furniture', 'a dishwasher',
     'a workspace with a desk',
 ]
-KEYWORDS = [  # Suchbegriff -> Gewicht (wie viele verschiedene Nutzer ihn ungefähr suchen)
+KEYWORDS = [  # search keyword -> weight (roughly how many different users search for it)
     ('berlin', 15), ('balcony', 12), ('garden', 10), ('studio', 9), ('furnished', 8), ('parking', 7),
     ('wi-fi', 6), ('quiet', 6), ('hamburg', 5), ('pet friendly', 4), ('münchen', 4), ('near station', 3),
     ('city centre', 3), ('kitchen', 2), ('frankfurt', 2),
@@ -124,22 +124,22 @@ REVIEW_TEXTS = {
 }
 RATING_WEIGHTS = [(5, 40), (4, 30), (3, 15), (2, 8), (1, 7)]
 
-# Reihenfolge der Besitzer: die ersten fünf bekommen je 4 Inserate, die anderen je 3.
+# Order of the owners: the first five get 4 listings each, the others 3 each.
 OWNER_ORDER = ['landlord01', 'both01', 'landlord02', 'landlord03', 'landlord04', 'both02', 'landlord05',
                'landlord06', 'both03', 'landlord07', 'landlord08', 'both04', 'landlord09', 'landlord10', 'both05']
 LISTING_COUNT = 50
 
 
-# --------------------------------------------------------------------------------- Plan (ohne Datenbank)
+# --------------------------------------------------------------------------------- Plan (no database)
 
 @dataclass
 class BookingSpec:
-    tenant: str                 # Name des Mieters (z. B. 'tenant03')
-    start: int                  # Tage ab heute (negativ = Vergangenheit)
+    tenant: str                 # name of the tenant (e.g. 'tenant03')
+    start: int                  # days from today (negative = past)
     end: int
     status: str
-    price_factor: Decimal = Decimal('1')   # < 1: Preis der Buchung war früher niedriger als der heutige
-    review: tuple | None = None            # (Bewertung, Text, Tage nach Abreise)
+    price_factor: Decimal = Decimal('1')   # < 1: the booking price used to be lower than today's
+    review: tuple | None = None            # (rating, text, days after check-out)
 
 
 @dataclass
@@ -155,14 +155,14 @@ class ListingSpec:
     housing_type: str
     is_active: bool
     bookings: list = field(default_factory=list)
-    viewers: list = field(default_factory=list)   # (Nutzername, Tage her, Stunde)
+    viewers: list = field(default_factory=list)   # (user name, days ago, hour)
 
 
 @dataclass
 class Plan:
-    users: dict            # Name -> (Vorname, Nachname, Telefon, Rollen)
+    users: dict            # name -> (first name, last name, phone, roles)
     listings: list
-    searches: dict         # Nutzername -> [(Suchbegriff, Tage her)]
+    searches: dict         # user name -> [(search keyword, days ago)]
 
 
 def email_for(name):
@@ -189,7 +189,7 @@ def build_users(rng):
             counter += 1
             first = FIRST_NAMES[(counter * 7) % len(FIRST_NAMES)]
             last = LAST_NAMES[(counter * 11) % len(LAST_NAMES)]
-            phone = f'+49 170 0{counter:02d}{rng.randint(1000, 9999)}'  # erfundene Nummer
+            phone = f'+49 170 0{counter:02d}{rng.randint(1000, 9999)}'  # made-up number
             users[f'{prefix}{number:02d}'] = (first, last, phone, roles)
     return users
 
@@ -213,15 +213,15 @@ def build_listing(rng, index):
         title=f'{rng.choice(ADJECTIVES)} {label} in {district}',
         description=description,
         city=city, district=district,
-        address=f'{rng.choice(streets)} {10 + index}',  # die Nummer macht die Adresse eindeutig (Schlüssel)
+        address=f'{rng.choice(streets)} {10 + index}',  # the number makes the address unique (key)
         price=price, rooms=rooms, housing_type=housing_type,
-        is_active=index % 6 != 5,   # jedes sechste Inserat ist inaktiv (8 von 50)
+        is_active=index % 6 != 5,   # every sixth listing is inactive (8 of 50)
     )
     return spec
 
 
 def window_in_zone(rng, zone_start, zone_end, count):
-    """Zeitfenster [start, end) ohne Überschneidung: die Zone wird in `count` Abschnitte geteilt."""
+    """Time windows [start, end) without overlap: the zone is divided into `count` sections."""
     size = (zone_end - zone_start) // count
     windows = []
     for part in range(count):
@@ -234,7 +234,7 @@ def window_in_zone(rng, zone_start, zone_end, count):
 def pick_status(rng, kind):
     if kind == 'past':
         return weighted(rng, [(BookingStatus.CONFIRMED, 78), (BookingStatus.CANCELLED, 8),
-                              (BookingStatus.PENDING, 9),    # abgelaufene Anfrage: nie beantwortet
+                              (BookingStatus.PENDING, 9),    # expired request: never answered
                               (BookingStatus.REJECTED, 5)])
     return weighted(rng, [(BookingStatus.CONFIRMED, 50), (BookingStatus.PENDING, 28),
                           (BookingStatus.REJECTED, 10), (BookingStatus.CANCELLED, 12)])
@@ -245,12 +245,12 @@ def tenant_choices(users, owner):
 
 
 def random_bookings(rng, users, spec, index):
-    """Zufällige, sich nicht überschneidende Buchungen für ein Inserat."""
+    """Random, non-overlapping bookings for a listing."""
     tenants = tenant_choices(users, spec.owner)
     windows = [(s, e, 'past') for s, e in window_in_zone(rng, -150, -9, rng.randint(1, 3))]
     if spec.is_active:
         windows += [(s, e, 'future') for s, e in window_in_zone(rng, 9, 90, rng.randint(1, 2))]
-        if index % 4 == 1:  # laufender Aufenthalt: heute liegt zwischen Ankunft und Abreise
+        if index % 4 == 1:  # ongoing stay: today lies between check-in and check-out
             windows.append((-rng.randint(1, 4), rng.randint(2, 6), 'current'))
     bookings = []
     for start, end, kind in windows:
@@ -259,7 +259,7 @@ def random_bookings(rng, users, spec, index):
             tenant=rng.choice(tenants), start=start, end=end, status=status,
             price_factor=Decimal('0.90') if rng.random() < 0.25 else Decimal('1'),
         )
-        # Bewertung nur für abgeschlossene Aufenthalte (bestätigt und Abreise liegt in der Vergangenheit).
+        # A review only for completed stays (confirmed and check-out is in the past).
         if kind == 'past' and status == BookingStatus.CONFIRMED and rng.random() < 0.6:
             booking.review = make_review(rng)
         bookings.append(booking)
@@ -267,25 +267,25 @@ def random_bookings(rng, users, spec, index):
 
 
 def showcase_bookings_a(rng):
-    """Fest geplante Buchungen für das Hauptinserat (landlord01): jede Rolle des Ablaufs ist belegt."""
+    """Fixed, planned bookings for the main listing (landlord01): every role of the flow is covered."""
     C, P, R, X = BookingStatus.CONFIRMED, BookingStatus.PENDING, BookingStatus.REJECTED, BookingStatus.CANCELLED
     return [
-        BookingSpec('tenant01', -40, -35, C, review=(5, REVIEW_TEXTS[5][0], 2)),   # bewerteter Aufenthalt
-        BookingSpec('tenant01', -25, -20, C),                                       # unbewertet: Demo "Bewertung schreiben"
+        BookingSpec('tenant01', -40, -35, C, review=(5, REVIEW_TEXTS[5][0], 2)),   # reviewed stay
+        BookingSpec('tenant01', -25, -20, C),                                       # not reviewed: demo "write a review"
         BookingSpec('tenant02', -15, -10, C, review=(4, REVIEW_TEXTS[4][1], 3)),
-        BookingSpec('tenant03', -2, 3, C),             # laufend: Stornierung nach Frist -> 409
-        BookingSpec('tenant01', 20, 25, C),            # zukünftig bestätigt: eigene Stornierung vor der Frist
-        BookingSpec('tenant01', 40, 44, P),            # offene Anfragen mit Überschneidung:
-        BookingSpec('tenant02', 42, 46, P),            #   Bestätigung einer Anfrage lehnt die anderen
-        BookingSpec('tenant03', 43, 45, P),            #   automatisch ab
-        BookingSpec('tenant04', -8, -5, P),            # abgelaufene Anfrage (Ankunft schon vorbei)
-        BookingSpec('tenant05', 10, 13, R),            # abgelehnt
-        BookingSpec('tenant01', 30, 32, X),            # vom Mieter storniert
+        BookingSpec('tenant03', -2, 3, C),             # ongoing: cancellation after the deadline -> 409
+        BookingSpec('tenant01', 20, 25, C),            # confirmed in the future: own cancellation before the deadline
+        BookingSpec('tenant01', 40, 44, P),            # open requests with overlap:
+        BookingSpec('tenant02', 42, 46, P),            #   confirming one request rejects the others
+        BookingSpec('tenant03', 43, 45, P),            #   automatically
+        BookingSpec('tenant04', -8, -5, P),            # expired request (check-in has already passed)
+        BookingSpec('tenant05', 10, 13, R),            # rejected
+        BookingSpec('tenant01', 30, 32, X),            # cancelled by the tenant
     ]
 
 
 def showcase_bookings_b():
-    """Zweites Inserat (landlord01): Anfragen für die Demo der parallelen Bestätigung."""
+    """Second listing (landlord01): requests for the demo of the parallel confirmation."""
     P = BookingStatus.PENDING
     return [
         BookingSpec('tenant04', 50, 54, P),
@@ -297,7 +297,7 @@ def showcase_bookings_b():
 
 
 def build_views(rng, users, specs):
-    """Aufrufverlauf. Die Hauptinserate sind klar am beliebtesten; Wiederholungen eines Nutzers zählen einmal."""
+    """View history. The main listings are clearly the most popular; repeated views by one user count once."""
     viewer_names = list(users)
     for index, spec in enumerate(specs):
         pool = [name for name in viewer_names if name != spec.owner]
@@ -309,7 +309,7 @@ def build_views(rng, users, specs):
         if not spec.is_active:
             distinct = min(distinct, 4)
         for name in rng.sample(pool, min(distinct, len(pool))):
-            for _ in range(rng.choice([1, 1, 2, 3])):  # derselbe Nutzer sieht das Inserat mehrfach
+            for _ in range(rng.choice([1, 1, 2, 3])):  # the same user views the listing several times
                 spec.viewers.append((name, rng.randint(0, 45), rng.randint(8, 22)))
 
 
@@ -332,7 +332,7 @@ def build_plan():
     specs = []
     for index in range(LISTING_COUNT):
         spec = build_listing(rng, index)
-        if index == 0:  # Hauptinserat der Demo: feste Texte, passend zu den Beispielen in Swagger
+        if index == 0:  # main listing of the demo: fixed texts, matching the examples in Swagger
             spec.title = 'Bright flat near Alexanderplatz'
             spec.description = ('Two bright rooms with a sunny balcony, a fully equipped kitchen and fast Wi-Fi, '
                                 'five minutes from the subway. Quiet courtyard in the centre of Berlin.')
@@ -351,47 +351,47 @@ def build_plan():
     return Plan(users=users, listings=specs, searches=build_searches(rng, users))
 
 
-# --------------------------------------------------------------------------------- Anwenden (Datenbank)
+# --------------------------------------------------------------------------------- Apply (database)
 
 def aware(day, hour, minute=0):
     return timezone.make_aware(datetime.combine(day, time(hour, minute)))
 
 
 def cap_now(moment):
-    """Zeitstempel dürfen nicht in der Zukunft liegen (Erstellungszeit einer Anfrage ist immer vergangen)."""
+    """Timestamps must not lie in the future (the creation time of a request is always in the past)."""
     return min(moment, timezone.now() - timedelta(minutes=5))
 
 
 class Command(BaseCommand):
-    help = 'Erzeugt erfundene Demo-Daten (idempotent). --purge löscht ausschließlich Demo-Daten.'
+    help = 'Creates made-up demo data (idempotent). --purge deletes only demo data.'
 
     def add_arguments(self, parser):
         parser.add_argument('--purge', action='store_true',
-                            help='Nur Demo-Daten löschen (Nutzer mit E-Mail @%s und alles, was ihnen gehört).' % DEMO_DOMAIN)
-        parser.add_argument('--refresh', action='store_true', help='Erst Demo-Daten löschen, dann neu erzeugen.')
-        parser.add_argument('--yes', action='store_true', help='Bestätigung für --purge/--refresh.')
-        parser.add_argument('--credentials-file', help='JSON-Datei mit den Passwörtern der Showcase-Konten. '
-                            'Existiert sie nicht, wird sie (Rechte 600) mit zufälligen Passwörtern angelegt.')
+                            help='Delete only demo data (users with an email @%s and everything that belongs to them).' % DEMO_DOMAIN)
+        parser.add_argument('--refresh', action='store_true', help='Delete the demo data first, then create it again.')
+        parser.add_argument('--yes', action='store_true', help='Confirmation for --purge/--refresh.')
+        parser.add_argument('--credentials-file', help='JSON file with the passwords of the showcase accounts. '
+                            'If it does not exist, it is created (mode 600) with random passwords.')
         parser.add_argument('--credentials-stdin', action='store_true',
-                            help='Passwörter als JSON von stdin lesen (z. B. auf dem Server per SSH).')
+                            help='Read the passwords as JSON from stdin (e.g. on the server over SSH).')
 
     def handle(self, *args, **options):
         if (options['purge'] or options['refresh']) and not options['yes']:
-            raise CommandError('Zum Löschen --yes angeben. Es werden nur Demo-Daten gelöscht (@%s).' % DEMO_DOMAIN)
+            raise CommandError('Pass --yes to delete. Only demo data is deleted (@%s).' % DEMO_DOMAIN)
         if options['purge']:
-            self.report('Gelöscht', self.purge())
+            self.report('Deleted', self.purge())
             return
-        # Passwörter vor dem Löschen laden: bei einem Fehler soll nichts verloren gehen.
+        # Load the passwords before deleting: on an error nothing should be lost.
         passwords = self.load_passwords(options)
         if options['refresh']:
-            self.report('Gelöscht', self.purge())
+            self.report('Deleted', self.purge())
         created = self.seed(build_plan(), passwords)
-        self.report('Neu angelegt', created)
-        self.stdout.write(self.style.SUCCESS('Demo-Daten sind bereit. Gesamtstand: ' + self.totals()))
+        self.report('Created', created)
+        self.stdout.write(self.style.SUCCESS('Demo data is ready. Totals: ' + self.totals()))
 
-    # ----------------------------------------------------------------------------- Passwörter
+    # ----------------------------------------------------------------------------- Passwords
     def load_passwords(self, options):
-        """Passwörter der drei Showcase-Konten: aus Datei/stdin oder zufällig erzeugt. Nie ausgeben."""
+        """Passwords of the three showcase accounts: from a file/stdin or generated randomly. Never printed."""
         if options['credentials_stdin']:
             return self.parse_credentials(sys.stdin.read())
         path = options['credentials_file']
@@ -399,17 +399,17 @@ class Command(BaseCommand):
             with open(path, encoding='utf-8') as handle:
                 return self.parse_credentials(handle.read())
         if self.showcase_users_exist():
-            return {}  # Konten gibt es schon: ihre Passwörter bleiben unverändert
+            return {}  # the accounts already exist: their passwords stay unchanged
         if not path:
-            raise CommandError('Showcase-Konten fehlen. Mit --credentials-file PFAD (außerhalb von Git) '
-                               'oder --credentials-stdin angeben, woher die Passwörter kommen.')
+            raise CommandError('The showcase accounts are missing. Pass --credentials-file PATH (outside Git) '
+                               'or --credentials-stdin to say where the passwords come from.')
         alphabet = string.ascii_letters + string.digits
         data = {role: {'email': email_for(name), 'password': ''.join(secrets.choice(alphabet) for _ in range(20))}
                 for role, name in SHOWCASE.items()}
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # nur der Besitzer darf lesen
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # only the owner may read
         with os.fdopen(fd, 'w', encoding='utf-8') as handle:
             json.dump(data, handle, indent=2)
-        self.stdout.write(f'Passwörter der Showcase-Konten wurden in {path} gespeichert (nicht in Git ablegen).')
+        self.stdout.write(f'The passwords of the showcase accounts were saved to {path} (do not put it into Git).')
         return self.parse_credentials(json.dumps(data))
 
     @staticmethod
@@ -418,16 +418,16 @@ class Command(BaseCommand):
             data = json.loads(text)
             return {name: data[role]['password'] for role, name in SHOWCASE.items()}
         except (ValueError, KeyError, TypeError) as exc:
-            raise CommandError('Ungültiges Format der Zugangsdaten (erwartet: landlord/tenant/both mit password).') from exc
+            raise CommandError('Invalid format of the credentials (expected: landlord/tenant/both with password).') from exc
 
     @staticmethod
     def showcase_users_exist():
         return User.objects.filter(email__in=[email_for(n) for n in SHOWCASE.values()]).count() == len(SHOWCASE)
 
-    # ----------------------------------------------------------------------------- Erzeugen
+    # ----------------------------------------------------------------------------- Creating
     @transaction.atomic
     def seed(self, plan, passwords):
-        """Legt alles in EINER Transaktion an: bei einem Fehler bleibt die Datenbank unverändert."""
+        """Creates everything in ONE transaction: on an error the database stays unchanged."""
         created = Counter()
         today = timezone.localdate()
 
@@ -435,7 +435,7 @@ class Command(BaseCommand):
         for name, (first, last, phone, roles) in plan.users.items():
             user = User.objects.filter(email=email_for(name)).first()
             if user is None:
-                # Nur Showcase-Konten bekommen ein Passwort; sonst ist es unbenutzbar (kein Login möglich).
+                # Only the showcase accounts get a password; otherwise it is unusable (no login possible).
                 user = User.objects.create_user(email_for(name), password=passwords.get(name), first_name=first,
                                                 last_name=last, phone=phone)
                 created['users'] += 1
@@ -458,15 +458,15 @@ class Command(BaseCommand):
 
     @staticmethod
     def create_bookings(listing, spec, users, today, created):
-        """Buchungen und Bewertungen eines Inserats. Hat das Inserat schon Buchungen, passiert nichts."""
+        """Bookings and reviews of a listing. If the listing already has bookings, nothing happens."""
         if Booking.objects.filter(listing=listing).exists():
             return
         bookings, reviews, stamps = [], [], {}
         for item in spec.bookings:
             start, end = today + timedelta(days=item.start), today + timedelta(days=item.end)
-            # Preis der Buchung = Preis zum Buchungszeitpunkt; bei price_factor < 1 war er früher niedriger.
+            # Booking price = price at the time of booking; with price_factor < 1 it used to be lower.
             price = max((listing.price * item.price_factor).quantize(Decimal('0.01')), Decimal('1'))
-            lead = 3 + abs(item.start * 7 + item.end) % 25          # so viele Tage vor Ankunft angefragt
+            lead = 3 + abs(item.start * 7 + item.end) % 25          # requested this many days before check-in
             created_at = cap_now(aware(start - timedelta(days=lead), 9 + abs(item.end) % 10))
             updated_at = created_at if item.status == BookingStatus.PENDING else cap_now(
                 created_at + timedelta(hours=1 + abs(item.start) % 40))
@@ -478,13 +478,13 @@ class Command(BaseCommand):
             bookings.append(booking)
             if item.review:
                 if not (item.status == BookingStatus.CONFIRMED and item.end < 0):
-                    raise CommandError('Interner Fehler: Bewertung nur für abgeschlossene Aufenthalte erlaubt.')
+                    raise CommandError('Internal error: a review is allowed only for completed stays.')
                 rating, comment, days_after = item.review
                 review = Review(booking=booking, rating=rating, comment=comment)
                 stamp = cap_now(aware(end + timedelta(days=days_after), 10))
                 stamps[id(review)] = (stamp, stamp)
                 reviews.append(review)
-        # auto_now_add/auto_now überschreiben die Zeiten beim Anlegen; danach setzt bulk_update die Vergangenheit.
+        # auto_now_add/auto_now overwrite the times on creation; afterwards bulk_update sets the past.
         Booking.objects.bulk_create(bookings)
         Review.objects.bulk_create(reviews)
         for row in bookings + reviews:
@@ -520,16 +520,16 @@ class Command(BaseCommand):
             SearchQuery.objects.bulk_update(rows, ['created_at'])
             created['searches'] += len(rows)
 
-    # ----------------------------------------------------------------------------- Löschen
+    # ----------------------------------------------------------------------------- Deleting
     @transaction.atomic
     def purge(self):
-        """Löscht NUR Demo-Daten. Reihenfolge wegen PROTECT: Bewertungen, Buchungen, Inserate, Nutzer.
+        """Deletes ONLY demo data. Order because of PROTECT: reviews, bookings, listings, users.
 
-        Sicherheitsregeln:
-          * Nur Nutzer mit E-Mail @DEMO_DOMAIN, nie Mitarbeiter oder Superuser.
-          * Buchungen werden nur gelöscht, wenn Mieter UND Vermieter Demo-Nutzer sind. Hat ein echter
-            Nutzer ein Demo-Inserat gebucht, bleiben Inserat und Buchung erhalten (Buchungen sind Historie).
-          * Ein Demo-Nutzer mit übrig gebliebenen Buchungen oder Inseraten wird ebenfalls nicht gelöscht.
+        Safety rules:
+          * Only users with an email @DEMO_DOMAIN, never staff or superusers.
+          * Bookings are deleted only if the tenant AND the landlord are demo users. If a real
+            user booked a demo listing, the listing and the booking are kept (bookings are history).
+          * A demo user with leftover bookings or listings is not deleted either.
         """
         deleted = Counter()
         demo_users = User.objects.filter(email__endswith='@' + DEMO_DOMAIN, is_staff=False, is_superuser=False)
@@ -545,22 +545,22 @@ class Command(BaseCommand):
         deleted['bookings'] = count(own_bookings.delete(), Booking)
 
         removable = Listing.objects.filter(owner_id__in=ids, bookings__isnull=True)
-        result = removable.delete()   # CASCADE: Aufrufverlauf dieser Inserate
+        result = removable.delete()   # CASCADE: the view history of these listings
         deleted['listings'] = count(result, Listing)
         deleted['views'] = count(result, ListingView)
 
         deleted['searches'] = count(SearchQuery.objects.filter(user_id__in=ids).delete(), SearchQuery)
-        OutstandingToken.objects.filter(user_id__in=ids).delete()   # BlacklistedToken folgt per CASCADE
+        OutstandingToken.objects.filter(user_id__in=ids).delete()   # BlacklistedToken follows through CASCADE
 
         removable_users = demo_users.filter(bookings__isnull=True, listings__isnull=True)
         deleted['users'] = count(removable_users.delete(), User)
         kept = demo_users.count()
         if kept:
             self.stdout.write(self.style.WARNING(
-                f'{kept} Demo-Nutzer bleiben erhalten, weil sie noch Inserate oder Buchungen mit echten Daten haben.'))
+                f'{kept} demo users were kept because they still have listings or bookings with real data.'))
         return deleted
 
-    # ----------------------------------------------------------------------------- Ausgabe
+    # ----------------------------------------------------------------------------- Output
     def report(self, title, counter):
         parts = ', '.join(f'{key}={counter[key]}' for key in
                           ('users', 'listings', 'bookings', 'reviews', 'views', 'searches'))

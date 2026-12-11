@@ -1,8 +1,8 @@
-"""Tests des Demo-Daten-Generators (python manage.py seed_demo).
+"""Tests of the demo data generator (python manage.py seed_demo).
 
-Geprüft wird: Mengen und Vielfalt der Daten, Idempotenz, Einhaltung der Modell- und Geschäftsregeln,
-Daten relativ zum heutigen Datum, Sicherheit der Showcase-Konten, sicheres Löschen nur der Demo-Daten
-und dass die vorbereiteten Szenarien mit der echten API funktionieren.
+What is checked: amount and variety of the data, idempotency, compliance with the model and business rules,
+data relative to today's date, security of the showcase accounts, safe deletion of only the demo data
+and that the prepared scenarios work with the real API.
 """
 import io
 import json
@@ -30,7 +30,7 @@ from apps.users.choices.roles import Role
 from apps.users.models import User
 
 API = '/api/v1/'
-MAIN_LISTING = 'Karl-Liebknecht-Straße 12'   # Adresse des Hauptinserats (Berlin, landlord01)
+MAIN_LISTING = 'Karl-Liebknecht-Straße 12'   # address of the main listing (Berlin, landlord01)
 
 
 def run_seed(*args, **kwargs):
@@ -56,7 +56,7 @@ def demo_counts():
 
 
 class SeedDemoBase(TestCase):
-    """Erzeugt die Demo-Daten einmal pro Klasse (eine Transaktion, Rollback am Ende)."""
+    """Creates the demo data once per class (one transaction, rolled back at the end)."""
 
     @classmethod
     def setUpTestData(cls):
@@ -112,16 +112,16 @@ class SeedDemoDataTests(SeedDemoBase):
         self.assertEqual(set(bookings.values_list('status', flat=True)), set(BookingStatus.values))
         self.assertTrue(bookings.completed().exists())                                        # abgeschlossen
         self.assertTrue(bookings.filter(status='confirmed', start_date__lte=today, end_date__gt=today).exists())  # laufend
-        self.assertTrue(bookings.filter(status='confirmed', start_date__gt=today).exists())   # zukünftig
+        self.assertTrue(bookings.filter(status='confirmed', start_date__gt=today).exists())   # in the future
         self.assertTrue(bookings.filter(status='pending', start_date__gte=today).exists())    # offene Anfrage
         self.assertTrue(bookings.filter(status='pending', start_date__lt=today).exists())     # abgelaufene Anfrage
 
     def test_model_rules_are_respected(self):
         for listing in Listing.objects.filter(owner__in=demo_users()):
-            listing.full_clean()                       # Validatoren des Modells (Länge, Preis, Zimmer, Typ)
+            listing.full_clean()                       # validators of the model (length, price, rooms, type)
         for booking in Booking.objects.filter(listing__owner__in=demo_users()).select_related('listing'):
             booking.clean(check_overlap=booking.status == BookingStatus.CONFIRMED)
-            self.assertNotEqual(booking.listing.owner_id, booking.tenant_id)   # nie das eigene Inserat
+            self.assertNotEqual(booking.listing.owner_id, booking.tenant_id)   # never their own listing
             self.assertGreaterEqual(booking.price_per_night, 1)
         for review in Review.objects.filter(booking__listing__owner__in=demo_users()):
             review.full_clean()
@@ -145,7 +145,7 @@ class SeedDemoDataTests(SeedDemoBase):
     def test_price_is_frozen_at_booking_time(self):
         different = [b for b in Booking.objects.filter(listing__owner__in=demo_users()).select_related('listing')
                      if b.price_per_night != b.listing.price]
-        self.assertGreater(len(different), 10)   # Preis der Buchung weicht vom heutigen Inseratspreis ab
+        self.assertGreater(len(different), 10)   # the booking price differs from today's listing price
 
     def test_history_exists_and_popularity_counts_distinct_users(self):
         self.assertGreater(ListingView.objects.count(), 300)
@@ -196,7 +196,7 @@ class SeedDemoAccountsTests(SeedDemoBase):
         for credentials in self.creds.values():
             self.assertNotIn(credentials['password'], self.output)
             self.assertGreaterEqual(len(credentials['password']), 20)
-        if os.name != 'nt':   # Dateirechte 600 gibt es nur unter Linux/macOS
+        if os.name != 'nt':   # file mode 600 exists only on Linux/macOS
             self.assertEqual(os.stat(self.creds_path).st_mode & 0o777, 0o600)
 
     def test_credentials_are_required_for_a_fresh_database(self):
@@ -210,23 +210,23 @@ class SeedDemoAccountsTests(SeedDemoBase):
         run_seed('--purge', '--yes')
         with mock.patch('sys.stdin', io.StringIO(json.dumps(self.creds))):
             run_seed('--credentials-stdin')
-        self.login('tenant')   # das Passwort aus der Eingabe gilt
+        self.login('tenant')   # the password from the input applies
 
 
 class SeedDemoScenarioTests(SeedDemoBase):
-    """Die vorbereiteten Szenarien funktionieren mit der echten API (Grundlage der Demo-Anleitung)."""
+    """The prepared scenarios work with the real API (the basis of the demo guide)."""
 
     def test_tenant_review_flow_and_duplicate_conflict(self):
         tenant = self.login('tenant')
         listing = self.main_listing()
         url = f'{API}listings/{listing.pk}/reviews/'
         self.assertEqual(tenant.post(url, {'rating': 5, 'comment': 'Great flat.'}, format='json').status_code, 201)
-        # Beide abgeschlossenen Aufenthalte sind jetzt bewertet: der nächste Versuch ist ein Konflikt.
+        # Both completed stays are now reviewed: the next attempt is a conflict.
         self.assertEqual(tenant.post(url, {'rating': 4, 'comment': 'Again.'}, format='json').status_code, 409)
         self.assertEqual(tenant.post(url, {'rating': 6, 'comment': 'Too high.'}, format='json').status_code, 400)
 
     def test_review_without_completed_stay_is_forbidden(self):
-        both = self.login('both')   # hat bei diesem Inserat keinen abgeschlossenen Aufenthalt
+        both = self.login('both')   # has no completed stay at this listing
         listing = self.main_listing()
         response = both.post(f'{API}listings/{listing.pk}/reviews/', {'rating': 5, 'comment': 'Nice.'}, format='json')
         self.assertEqual(response.status_code, 403)
@@ -236,13 +236,13 @@ class SeedDemoScenarioTests(SeedDemoBase):
         pending = Booking.objects.filter(listing=self.main_listing(), status='pending',
                                          start_date__gt=timezone.localdate() + timedelta(days=30))
         pending_ids = list(pending.values_list('pk', flat=True))
-        self.assertEqual(len(pending_ids), 3)   # drei sich überschneidende offene Anfragen
+        self.assertEqual(len(pending_ids), 3)   # three overlapping open requests
         chosen = pending.get(tenant__email=email_for('tenant02'))
         self.assertEqual(landlord.patch(f'{API}bookings/{chosen.pk}/confirm/').status_code, 200)
         self.assertEqual(Counter(Booking.objects.filter(pk__in=pending_ids).values_list('status', flat=True)),
                          Counter({'confirmed': 1, 'rejected': 2}))
         other = Booking.objects.filter(pk__in=pending_ids).exclude(pk=chosen.pk).first()
-        self.assertEqual(landlord.patch(f'{API}bookings/{other.pk}/confirm/').status_code, 409)   # nicht mehr offen
+        self.assertEqual(landlord.patch(f'{API}bookings/{other.pk}/confirm/').status_code, 409)   # no longer open
 
     def test_cancellation_after_deadline_and_before_it(self):
         tenant = self.login('tenant')
@@ -253,7 +253,7 @@ class SeedDemoScenarioTests(SeedDemoBase):
         self.assertEqual(tenant.patch(f'{API}bookings/{future.pk}/cancel/').status_code, 200)
         ongoing = Booking.objects.get(listing=listing, tenant__email=email_for('tenant03'),
                                       status='confirmed', start_date__lte=today, end_date__gt=today)
-        other_tenant = APIClient()   # tenant03 hat kein Passwort: Token wird direkt ausgestellt
+        other_tenant = APIClient()   # tenant03 has no password: the token is issued directly
         from rest_framework_simplejwt.tokens import AccessToken
         other_tenant.credentials(HTTP_AUTHORIZATION=f'Bearer {AccessToken.for_user(ongoing.tenant)}')
         response = other_tenant.patch(f'{API}bookings/{ongoing.pk}/cancel/')
@@ -278,7 +278,7 @@ class SeedDemoScenarioTests(SeedDemoBase):
 
 class SeedDemoRelativeDatesTests(TestCase):
     def test_dates_follow_the_current_date(self):
-        """Wird der Generator an einem anderen Tag ausgeführt, verschieben sich alle Daten mit."""
+        """If the generator is run on another day, all the data shifts along with it."""
         later = timezone.localdate() + timedelta(days=200)
         later_now = timezone.now() + timedelta(days=200)
         with tempfile.TemporaryDirectory() as tmp, \
@@ -312,7 +312,7 @@ class SeedDemoPurgeTests(SeedDemoBase):
         real_search = SearchQuery.objects.create(keyword='real', user=tenant)
 
         output = run_seed('--purge', '--yes')
-        self.assertIn('Gelöscht: users=35', output)
+        self.assertIn('Deleted: users=35', output)
         self.assertEqual(demo_counts(), dict.fromkeys(demo_counts(), 0))
         for obj in (admin, landlord, tenant, listing, booking, real_search):
             self.assertTrue(type(obj).objects.filter(pk=obj.pk).exists(), obj)
@@ -326,11 +326,11 @@ class SeedDemoPurgeTests(SeedDemoBase):
                                               start_date=today + timedelta(days=200),
                                               end_date=today + timedelta(days=202), price_per_night=listing.price)
         output = run_seed('--purge', '--yes')
-        self.assertIn('bleiben erhalten', output)
+        self.assertIn('were kept', output)
         self.assertTrue(Booking.objects.filter(pk=real_booking.pk).exists())
         self.assertTrue(Listing.objects.filter(pk=listing.pk).exists())
         self.assertTrue(User.objects.filter(pk=tenant.pk).exists())
-        self.assertEqual(demo_counts()['users'], 1)    # nur der Besitzer des Inserats bleibt
+        self.assertEqual(demo_counts()['users'], 1)    # only the owner of the listing stays
         self.assertEqual(demo_counts()['listings'], 1)
 
     def test_refresh_recreates_the_same_amounts(self):

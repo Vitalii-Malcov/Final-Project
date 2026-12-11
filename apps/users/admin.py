@@ -16,8 +16,8 @@ class UserAdmin(BaseUserAdmin):
     list_filter = ('is_staff', 'is_active')
     search_fields = ('email', 'first_name', 'last_name', 'phone')
     actions = ('deactivate_users', 'activate_users')
-    # is_active только для чтения: галочка в форме обходила бы deactivate_user и отзыв
-    # refresh-токенов. Статус меняют действия «Деактивировать» / «Активировать».
+    # is_active is read-only: a checkbox in the form would bypass deactivate_user and the revocation of
+    # refresh tokens. The status is changed with the "Deactivate" / "Activate" actions.
     readonly_fields = ('is_active',)
 
     # Users are deactivated, not deleted: listings, bookings and reviews stay.

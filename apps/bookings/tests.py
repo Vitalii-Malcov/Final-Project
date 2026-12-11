@@ -153,7 +153,7 @@ class BookingCreateTests(BookingTestBase):
         self.assertEqual(body['listing']['id'], str(self.listing.pk))
 
     def test_max_price_and_max_nights_do_not_overflow_total_price(self):
-        # 99 999 999.99 x 365 ночей = 36 499 999 996.35: 13 цифр, раньше max_digits=12 давал 500.
+        # 99 999 999.99 x 365 nights = 36 499 999 996.35: 13 digits, max_digits=12 used to give a 500.
         listing = make_listing(self.landlord, price=Decimal('99999999.99'))
         response = self.create(1, 366, listing=listing)
         self.assertEqual(response.status_code, 201)
@@ -382,7 +382,7 @@ class BookingCancelTests(BookingTestBase):
 
     @override_settings(BOOKING_CANCELLATION_DEADLINE_DAYS=1)
     def test_deadline_boundary(self):
-        # Срок отмены действует только для подтверждённой брони.
+        # The cancellation deadline applies only to a confirmed booking.
         # Check-in tomorrow, deadline "today": the last allowed day, cancelling is still possible.
         self.assertEqual(
             self.cancel(make_booking(self.listing, self.tenant, 1, 3, BookingStatus.CONFIRMED)).status_code, 200)
@@ -402,12 +402,12 @@ class BookingCancelTests(BookingTestBase):
 
     @override_settings(BOOKING_CANCELLATION_DEADLINE_DAYS=5)
     def test_pending_ignores_cancellation_deadline(self):
-        # Pending-заявку можно отозвать, даже когда срок отмены для confirmed уже прошёл.
+        # A pending request can be withdrawn even when the cancellation deadline for confirmed bookings has passed.
         pending = make_booking(self.listing, self.tenant, 2, 5)
         self.assertEqual(self.cancel(pending).status_code, 200)
 
     def test_tenant_can_withdraw_expired_pending(self):
-        # Заезд уже наступил, ответа не было: заявка просрочена, но арендатор вправе её отозвать.
+        # Check-in has already arrived and there was no answer: the request is expired, but the tenant may still withdraw it.
         expired = make_booking(self.listing, self.tenant, -2, 2)
         self.assertTrue(expired.is_expired)
         response = self.cancel(expired)

@@ -1,42 +1,42 @@
 #!/usr/bin/env bash
-# Liefert die aktuelle Version (Git-Commit HEAD) auf den EC2-Server und startet dort das Update.
-# Läuft auf dem PC (Git Bash/Linux/macOS). Auf dem Server gibt es kein Git-Repository: der Code
-# wird mit "git archive" gepackt und per SSH entpackt (es werden nur COMMITTETE Dateien gesendet:
-# keine .env-Dateien, keine unversionierten Notizen, kein docs/defense).
+# Delivers the current version (Git commit HEAD) to the EC2 server and starts the update there.
+# Runs on the PC (Git Bash/Linux/macOS). There is no Git repository on the server: the code
+# is packed with "git archive" and unpacked over SSH (only COMMITTED files are sent:
+# no .env files, no unversioned notes, no docs/defense).
 #
-# Aufruf:
+# Usage:
 #   DEPLOY_HOST=ubuntu@<elastic-ip> bash deploy/push.sh [--allow-migrations] [--force]
-# Optional: DEPLOY_KEY (Standard ~/.ssh/rental-housing-key.pem), REMOTE_DIR (Standard ~/Final-Project).
+# Optional: DEPLOY_KEY (default ~/.ssh/rental-housing-key.pem), REMOTE_DIR (default ~/Final-Project).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-HOST="${DEPLOY_HOST:?DEPLOY_HOST setzen, z. B. DEPLOY_HOST=ubuntu@<elastic-ip>}"
+HOST="${DEPLOY_HOST:?Set DEPLOY_HOST, e.g. DEPLOY_HOST=ubuntu@<elastic-ip>}"
 KEY="${DEPLOY_KEY:-$HOME/.ssh/rental-housing-key.pem}"
 REMOTE_DIR="${REMOTE_DIR:-Final-Project}"
 INCOMING="$REMOTE_DIR.incoming"
-[ -f "$KEY" ] || { echo "SSH-Schlüssel nicht gefunden: $KEY" >&2; exit 1; }
+[ -f "$KEY" ] || { echo "SSH key not found: $KEY" >&2; exit 1; }
 
-# Версия = commit SHA. Незакоммиченные изменения в архив не попадают, поэтому не даём их «потерять».
+# Version = commit SHA. Uncommitted changes do not get into the archive, so we do not let them be "lost".
 if ! git diff --quiet HEAD --; then
-  echo "Es gibt nicht committete Änderungen an versionierten Dateien. Erst committen: die Version ist der Commit." >&2
+  echo "There are uncommitted changes to tracked files. Commit first: the version is the commit." >&2
   exit 1
 fi
 VERSION="$(git rev-parse --short=12 HEAD)"
-echo "==> Version $VERSION wird zu $HOST hochgeladen"
+echo "==> Uploading version $VERSION to $HOST"
 
 ssh_run() { ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$HOST" "$@"; }
 
 ssh_run "rm -rf ~/'$INCOMING' && mkdir -p ~/'$INCOMING'"
-# core.autocrlf=false: unter Windows liefert "git archive" sonst CRLF-Dateien (ein \r am Ende von
-# "image: nginx:..." machte den Image-Namen ungültig). Der Server braucht exakt die Bytes des Commits.
+# core.autocrlf=false: on Windows "git archive" would otherwise produce CRLF files (a \r at the end of
+# "image: nginx:..." made the image name invalid). The server needs exactly the bytes of the commit.
 git -c core.autocrlf=false archive --format=tar HEAD | ssh_run "tar -xf - -C ~/'$INCOMING'"
-# Gegenprobe auf dem Server: keine CR-Zeichen in den Dateien, die deploy.sh/Docker parsen.
+# Cross-check on the server: no CR characters in the files that deploy.sh/Docker parse.
 CR_COUNT="$(ssh_run "cd ~/'$INCOMING' && cat docker-compose.ec2.yml Dockerfile deploy/*.sh | tr -cd '\r' | wc -c" | tr -d '[:space:]')"
 if [ "${CR_COUNT:-x}" != "0" ]; then
-  echo "CRLF im hochgeladenen Archiv gefunden (CR=$CR_COUNT): Abbruch, nichts umgeschaltet." >&2
+  echo "CRLF found in the uploaded archive (CR=$CR_COUNT): aborting, nothing was switched over." >&2
   exit 1
 fi
 ssh_run "echo '$VERSION' > ~/'$INCOMING'/VERSION"
 
-# Auf dem Server das Skript der NEUEN Version ausführen; Optionen werden durchgereicht.
+# Run the script of the NEW version on the server; options are passed through.
 ssh_run "bash ~/'$INCOMING'/deploy/deploy.sh $*"

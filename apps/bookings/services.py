@@ -74,8 +74,8 @@ def create_booking(tenant, validated_data):
         try:
             listing = lock_listing(validated_data['listing'].pk)
         except Listing.DoesNotExist:
-            # Объявление удалили между проверкой сериализатора и блокировкой: тот же 400,
-            # что и для несуществующего id (формат как у PrimaryKeyRelatedField).
+            # The listing was deleted between the serializer check and the lock: the same 400
+            # as for a non-existent id (the format of PrimaryKeyRelatedField).
             raise serializers.ValidationError({'listing': ['Listing not found or not available for booking.']})
 
         booking = Booking(

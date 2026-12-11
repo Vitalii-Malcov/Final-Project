@@ -90,7 +90,7 @@ class ListingObjectMixin:
         return obj
 
 
-# Optionales Token: ohne Token ist alles öffentlich, mit Token wird z. B. der Suchverlauf einem Nutzer zugeordnet.
+# Optional token: without a token everything is public, with a token e.g. the search history is assigned to a user.
 OPTIONAL_JWT = [{}, {'jwtAuth': []}]
 
 
@@ -280,7 +280,7 @@ class ListingDetailView(ListingObjectMixin, RetrieveUpdateDestroyAPIView):
         # We record EVERY view by an authenticated user, except views by the owner
         # of their own listing. Anonymous views are not recorded.
         user = request.user
-        # HEAD обрабатывается этим же методом retrieve, но просмотром не является: пишем только GET.
+        # HEAD is handled by this same retrieve method, but it is not a view: we record only GET.
         if request.method == 'GET' and user.is_authenticated and listing.owner_id != user.id:
             ListingView.objects.create(listing=listing, user=user)
             # The counter in the response counts different people: we re-read it so that it includes this view.
@@ -308,17 +308,17 @@ class ListingDetailView(ListingObjectMixin, RetrieveUpdateDestroyAPIView):
         )
         try:
             with transaction.atomic():
-                # Блокируем строку объявления: тот же порядок, что в bookings.services.create_booking
-                # (сначала объявление, потом брони). Параллельное создание брони ждёт нас и после
-                # удаления получит контролируемый 400 «listing not found», а не потеряет данные.
+                # Lock the listing row: the same order as in bookings.services.create_booking
+                # (the listing first, then the bookings). A parallel booking creation waits for us and after
+                # the deletion gets a controlled 400 "listing not found" instead of losing data.
                 locked = Listing.objects.select_for_update().filter(pk=listing.pk).first()
-                if locked is None:  # его уже удалил параллельный запрос
+                if locked is None:  # a parallel request has already deleted it
                     raise Http404
                 if locked.bookings.exists():
                     return has_bookings
                 locked.delete()
         except ProtectedError:
-            # Бронь успела появиться между проверкой и DELETE: PROTECT в БД не даёт её стереть.
+            # A booking managed to appear between the check and DELETE: PROTECT in the DB does not let it be erased.
             return has_bookings
         return Response(status=status.HTTP_204_NO_CONTENT)
 

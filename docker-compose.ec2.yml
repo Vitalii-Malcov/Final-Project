@@ -1,14 +1,14 @@
-# Produktion auf AWS EC2: Nginx (HTTPS) -> Gunicorn/Django -> AWS RDS MySQL.
-# Erste Installation:  bash deploy/init-https.sh
-# Update:   bash deploy/push.sh (auf dem PC);  Rollback: bash deploy/rollback.sh (auf dem Server).
-# Die Datenbank läuft NICHT hier, sondern in Amazon RDS (Zugangsdaten in .env.production).
-# Die lokale Entwicklung (docker-compose.yml) bleibt unverändert; docker-compose.aws.yaml ist nur
-# für lokales Django gegen RDS über einen SSH-Tunnel (siehe README).
+# Production on AWS EC2: Nginx (HTTPS) -> Gunicorn/Django -> AWS RDS MySQL.
+# First installation:  bash deploy/init-https.sh
+# Update:   bash deploy/push.sh (on the PC);  Rollback: bash deploy/rollback.sh (on the server).
+# The database does NOT run here, but in Amazon RDS (credentials in .env.production).
+# Local development (docker-compose.yml) stays unchanged; docker-compose.aws.yaml is only
+# for local Django against RDS through an SSH tunnel (see README).
 services:
   web:
     build: .
-    # Eigener Image-Name (nicht "final-project-web" der lokalen Entwicklung): deploy.sh baut das neue
-    # Image, prüft es und setzt erst dann das Tag :latest. Das Tag :rollback hält die Vorversion.
+    # Own image name (not "final-project-web" of local development): deploy.sh builds the new
+    # image, checks it and only then sets the tag :latest. The tag :rollback holds the previous version.
     image: ${WEB_IMAGE:-rental-housing-web}:latest
     restart: unless-stopped
     env_file: .env.production
@@ -20,14 +20,14 @@ services:
       MYSQL_SSL_CA: /run/certs/rds-ca.pem
     volumes:
       - ./certs/rds-ca.pem:/run/certs/rds-ca.pem:ro
-    # Kein "ports": Gunicorn ist nur im Docker-Netz für Nginx erreichbar, nicht aus dem Internet.
+    # No "ports": Gunicorn is reachable only inside the Docker network, for Nginx, not from the internet.
     expose:
       - "8000"
-    # Healthcheck: GET auf die öffentliche Inseratsliste (ohne Suchbegriff: schreibt nichts in die
-    # Datenbank, braucht kein JWT). Sie liest aus der DB, prüft also Gunicorn, Django und RDS.
-    # Host-Header und X-Forwarded-Proto simulieren den Zugriff über Nginx (sonst ALLOWED_HOSTS/HTTPS-Redirect).
-    # start_period: migrate + collectstatic + Start von Gunicorn auf t3.micro; in dieser Zeit
-    # zählen Fehlversuche nicht.
+    # Healthcheck: GET on the public listing list (without a search term: it writes nothing to the
+    # database and needs no JWT). It reads from the DB, so it checks Gunicorn, Django and RDS.
+    # The Host header and X-Forwarded-Proto simulate access through Nginx (otherwise ALLOWED_HOSTS/HTTPS redirect).
+    # start_period: migrate + collectstatic + Gunicorn start on a t3.micro; failed attempts
+    # during this time do not count.
     healthcheck:
       test:
         - CMD
@@ -45,7 +45,7 @@ services:
       timeout: 8s
       retries: 3
       start_period: 90s
-    # Eigener Startbefehl: Anzahl der Worker über GUNICORN_WORKERS steuerbar (kleine Instanz: 2).
+    # Own start command: the number of workers is controlled by GUNICORN_WORKERS (small instance: 2).
     command:
       - sh
       - -c
@@ -56,14 +56,14 @@ services:
         --workers "$${GUNICORN_WORKERS:-2}" --access-logfile -
 
   nginx:
-    image: nginx:1.27.5-alpine   # Version fixiert (geprüft am 2026-12-03)
+    image: nginx:1.27.5-alpine   # Version pinned (checked on 2026-12-03)
     restart: unless-stopped
     depends_on:
       - web
-    # WICHTIG: kein "command" überschreiben. Der Standard-Entrypoint des Images verarbeitet
-    # /etc/nginx/templates/*.template (envsubst) nur, wenn der Befehl mit "nginx" beginnt.
+    # IMPORTANT: do not override "command". The image's default entrypoint processes
+    # /etc/nginx/templates/*.template (envsubst) only if the command starts with "nginx".
     environment:
-      DOMAIN: ${DOMAIN:?DOMAIN in .env.production setzen}
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env.production}
     ports:
       - "80:80"
       - "443:443"
@@ -74,19 +74,19 @@ services:
       - letsencrypt:/etc/letsencrypt:ro
 
   certbot:
-    image: certbot/certbot:v5.10.0   # Version fixiert (geprüft am 2026-12-03)
+    image: certbot/certbot:v5.10.0   # Version pinned (checked on 2026-12-03)
     restart: unless-stopped
     volumes:
       - certbot-www:/var/www/certbot
       - letsencrypt:/etc/letsencrypt
-    # Erneuerung des Let's-Encrypt-Zertifikats: Prüfung alle 12 Stunden (erneuert erst kurz
-    # vor Ablauf). Nginx lädt das neue Zertifikat per Cron auf dem Host (siehe ec2-setup.sh).
+    # Renewal of the Let's Encrypt certificate: checked every 12 hours (renews only shortly
+    # before expiry). Nginx reloads the new certificate via cron on the host (see ec2-setup.sh).
     entrypoint:
       - sh
       - -c
       - "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot; sleep 12h & wait $${!}; done"
 
-  # Nur für die erste Zertifikatsausstellung (docker compose --profile bootstrap ...).
+  # Only for the first certificate issuance (docker compose --profile bootstrap ...).
   nginx-bootstrap:
     profiles: ["bootstrap"]
     image: nginx:1.27.5-alpine

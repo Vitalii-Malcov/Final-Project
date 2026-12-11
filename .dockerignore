@@ -1,4 +1,4 @@
-# Secrets and environment variables (nie ins Image kopieren)
+# Secrets and environment variables (never copy into the image)
 .env
 .env.*
 !.env.example
@@ -25,7 +25,7 @@ backups/
 staticfiles/
 media/
 
-# Nicht für die Laufzeit nötig
+# Not needed at runtime
 docs/
 postman/
 deploy/

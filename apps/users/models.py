@@ -49,14 +49,14 @@ class User(UUIDv7Model, AbstractBaseUser, PermissionsMixin):
         return self.email
 
     def clean(self):
-        # Нормализация email в форме админки: Model.full_clean вызывает clean() ДО проверки
-        # уникальности, поэтому Bob@x.com сравнивается с уже сохранённым bob@x.com.
+        # Email normalization in the admin form: Model.full_clean calls clean() BEFORE the uniqueness
+        # check, so Bob@x.com is compared with the already saved bob@x.com.
         super().clean()
         self.email = (self.email or '').lower()
 
     def save(self, *args, **kwargs):
-        # Последний рубеж: какой бы путь ни создавал пользователя (API, менеджер, админка,
-        # shell), в базу email попадает только в нижнем регистре.
+        # The last line of defense: whichever way creates the user (API, manager, admin,
+        # shell), only a lowercase email reaches the database.
         if self.email:
             self.email = self.email.lower()
         super().save(*args, **kwargs)

@@ -1,8 +1,8 @@
-# ---------- Стадия 1: сборка колёс ----------
-# mysqlclient — C-расширение: для сборки нужен компилятор и заголовки клиента MySQL.
-# Эти пакеты тяжёлые (~250 МБ), поэтому собираем в отдельной стадии и в финальный
-# образ не берём: туда попадут только готовые .whl.
-# Версия зафиксирована (проверена 2026-12-03): сборка воспроизводима, образ не меняется «сам».
+# ---------- Stage 1: build wheels ----------
+# mysqlclient is a C extension: building it needs a compiler and the MySQL client headers.
+# These packages are heavy (~250 MB), so we build in a separate stage and do not take
+# them into the final image: only the ready-made .whl files go there.
+# The version is pinned (checked 2026-12-03): the build is reproducible and the image does not change "by itself".
 FROM python:3.14.10-slim AS builder
 
 RUN apt-get update \
@@ -10,48 +10,48 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /build
-# Сначала копируем только requirements.txt: пока зависимости не менялись, Docker берёт
-# этот слой из кэша, и пересборка после правки кода занимает секунды, а не минуты.
+# Copy only requirements.txt first: while the dependencies are unchanged, Docker takes
+# this layer from the cache, and a rebuild after a code change takes seconds, not minutes.
 COPY requirements.txt .
 RUN pip wheel --no-cache-dir --wheel-dir /wheels -r requirements.txt
 
 
-# ---------- Стадия 2: итоговый образ ----------
+# ---------- Stage 2: final image ----------
 FROM python:3.14.10-slim
 
-# Только РАНТАЙМ-библиотека клиента MySQL (без компилятора и заголовков).
+# Only the RUNTIME MySQL client library (no compiler and no headers).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libmariadb3 \
     && rm -rf /var/lib/apt/lists/*
 
-# PYTHONDONTWRITEBYTECODE: не плодить .pyc в образе.
-# PYTHONUNBUFFERED: логи сразу в stdout, чтобы их видел `docker compose logs`.
+# PYTHONDONTWRITEBYTECODE: do not create .pyc files in the image.
+# PYTHONUNBUFFERED: logs go straight to stdout, so `docker compose logs` can see them.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-# Непривилегированный пользователь: если приложение взломают, у атакующего не будет
-# прав root внутри контейнера.
+# Unprivileged user: if the application is compromised, the attacker will not have
+# root rights inside the container.
 RUN useradd --create-home --uid 1000 app
 
 WORKDIR /app
 
 COPY --from=builder /wheels /wheels
 COPY requirements.txt .
-# --no-index: ставим строго из собранных колёс, без обращения к интернету.
+# --no-index: install strictly from the built wheels, without going to the internet.
 RUN pip install --no-cache-dir --no-index --find-links=/wheels -r requirements.txt \
     && rm -rf /wheels
 
 COPY --chown=app:app . .
 
-# Каталог для collectstatic должен принадлежать app: иначе команда запуска упадёт с Permission denied.
+# The collectstatic directory must belong to app: otherwise the start command fails with Permission denied.
 RUN mkdir -p /app/staticfiles && chown app:app /app/staticfiles
 
 USER app
 
 EXPOSE 8000
 
-# Порядок: миграции -> статика -> сервер.
-# `&&` останавливает цепочку при первой ошибке: если migrate упал, gunicorn не стартует
-# с неготовой базой. `exec` заменяет оболочку процессом gunicorn, чтобы он получал
-# сигналы остановки (docker stop) напрямую и завершался корректно.
+# Order: migrations -> static files -> server.
+# `&&` stops the chain at the first error: if migrate fails, gunicorn does not start
+# with an unprepared database. `exec` replaces the shell with the gunicorn process, so it receives
+# stop signals (docker stop) directly and shuts down cleanly.
 CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py collectstatic --noinput && exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3"]

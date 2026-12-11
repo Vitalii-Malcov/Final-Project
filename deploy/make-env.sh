@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-# Erzeugt .env.production auf dem Server. Geheimnisse werden NICHT angezeigt und
-# nicht in die Shell-History geschrieben: SECRET_KEY wird zufällig erzeugt, das
-# Datenbankpasswort wird verdeckt abgefragt.
-# Aufruf:  bash deploy/make-env.sh
+# Creates .env.production on the server. Secrets are NOT displayed and
+# not written to the shell history: SECRET_KEY is generated randomly, the
+# database password is asked for with hidden input.
+# Usage:  bash deploy/make-env.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [ -f .env.production ]; then
-  echo ".env.production existiert bereits. Zum Neuanlegen zuerst löschen." >&2
+  echo ".env.production already exists. Delete it first to create it again." >&2
   exit 1
 fi
 
-read -r -p "Domain (z. B. 3-120-1-2.sslip.io): " DOMAIN
-read -r -p "E-Mail für Let's Encrypt: " LE_EMAIL
-read -r -p "RDS-Endpoint (Hostname): " DB_HOST
-read -r -p "Datenbankname [rental_housing]: " DB_NAME
-read -r -p "Datenbankbenutzer [rental_user]: " DB_USER
-read -r -s -p "Datenbankpasswort (Eingabe unsichtbar): " DB_PASS
+read -r -p "Domain (e.g. 3-120-1-2.sslip.io): " DOMAIN
+read -r -p "E-mail for Let's Encrypt: " LE_EMAIL
+read -r -p "RDS endpoint (hostname): " DB_HOST
+read -r -p "Database name [rental_housing]: " DB_NAME
+read -r -p "Database user [rental_user]: " DB_USER
+read -r -s -p "Database password (input is hidden): " DB_PASS
 echo
 
 DB_NAME="${DB_NAME:-rental_housing}"
 DB_USER="${DB_USER:-rental_user}"
-# 64 zufällige Zeichen ohne '$' und Anführungszeichen (stören Docker Compose).
+# 64 random characters without '$' and quotation marks (they interfere with Docker Compose).
 SECRET_KEY="$(head -c 96 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 64)"
 
 umask 077
@@ -42,4 +42,4 @@ BOOKING_CANCELLATION_DEADLINE_DAYS=1
 GUNICORN_WORKERS=2
 EOF
 chmod 600 .env.production
-echo ".env.production angelegt (Rechte 600)."
+echo ".env.production created (mode 600)."

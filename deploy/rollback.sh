@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Rollback der Anwendung auf die Version vor dem letzten Update (auf dem Server).
+# Rolls the application back to the version before the last update (on the server).
 #   bash deploy/rollback.sh
 #
-# Die Rücksicherung legt deploy.sh automatisch vor jedem Update an (nichts mehr manuell vorbereiten):
-#   - Code ohne .env*, certs, .git, Schlüssel, lokale Datenbanken: ~/Final-Project.rollback
-#   - das vorher laufende Docker-Image: Tag :rollback
-# Wiederhergestellt wird der Code EXAKT (von der neuen Version hinzugefügte Dateien werden entfernt).
-# .env.production, certs/ und die Let's-Encrypt-Zertifikate (Docker-Volume) bleiben unverändert.
+# deploy.sh creates the backup automatically before every update (nothing to prepare by hand):
+#   - code without .env*, certs, .git, keys, local databases: ~/Final-Project.rollback
+#   - the Docker image that was running before: tag :rollback
+# The code is restored EXACTLY (files added by the new version are removed).
+# .env.production, certs/ and the Let's Encrypt certificates (Docker volume) stay unchanged.
 #
-# WICHTIG: Ein Image-Rollback setzt die Datenbank NICHT zurück. Hat das letzte Update Migrationen
-# angewendet, bricht das Skript mit einer Erklärung ab. RDS wird hier nie automatisch wiederhergestellt.
+# IMPORTANT: an image rollback does NOT roll the database back. If the last update applied
+# migrations, the script aborts with an explanation. RDS is never restored automatically here.
 set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,11 +18,11 @@ ROLLBACK_DIR="$APP_DIR.rollback"
 source "$APP_DIR/deploy/lib.sh"
 
 main() {
-  command -v docker >/dev/null || die "docker nicht gefunden."
-  [ -f "$APP_DIR/$ENV_FILE" ] || die "$APP_DIR/$ENV_FILE fehlt."
+  command -v docker >/dev/null || die "docker not found."
+  [ -f "$APP_DIR/$ENV_FILE" ] || die "$APP_DIR/$ENV_FILE is missing."
   do_rollback
 }
 
-# Alles in einer Funktion + exit: Bash liest das Skript bis zum Ende, bevor der Code ersetzt wird.
+# Everything in one function + exit: Bash reads the script to the end before the code is replaced.
 main "$@"
 exit 0

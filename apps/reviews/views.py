@@ -73,7 +73,7 @@ class ListingReviewListCreateView(ListCreateAPIView):
         listing = get_object_or_404(Listing.objects.select_related('owner'), pk=self.kwargs['listing_id'])
         # An inactive listing is hidden from everyone except the owner, and so are its reviews:
         # otherwise a "hidden" listing could be detected by its reviews.
-        # is_public учитывает и деактивированного владельца (owner.is_active=False).
+        # is_public also accounts for a deactivated owner (owner.is_active=False).
         if not listing.is_public and listing.owner_id != self.request.user.id:
             raise Http404
         return listing

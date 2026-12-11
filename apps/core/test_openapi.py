@@ -1,8 +1,8 @@
-"""Tests der API-Dokumentation (OpenAPI-Schema, Swagger UI, ReDoc).
+"""Tests of the API documentation (OpenAPI schema, Swagger UI, ReDoc).
 
-Geprüft wird: Schema ohne Fehler und Warnungen, alle echten Endpunkte sind dokumentiert,
-Gruppierung nach Tags, JWT-Sicherheitsschema, Filterparameter, englische Texte, öffentliche
-Erreichbarkeit der Seiten und dass die Beispiele in der Dokumentation wirklich funktionieren.
+What is checked: the schema has no errors and warnings, all real endpoints are documented,
+grouping by tags, the JWT security scheme, filter parameters, English texts, public
+accessibility of the pages and that the examples in the documentation really work.
 """
 import re
 
@@ -26,14 +26,14 @@ TAG_NAMES = [tag['name'] for tag in settings.SPECTACULAR_SETTINGS['TAGS']]
 
 
 def build_schema():
-    """Erzeugt das Schema und gibt es zusammen mit den gesammelten Warnungen und Fehlern zurück."""
+    """Generates the schema and returns it together with the collected warnings and errors."""
     GENERATOR_STATS.reset()
     schema = SchemaGenerator().get_schema(request=None, public=True)
     return schema, list(GENERATOR_STATS._warn_cache), list(GENERATOR_STATS._error_cache)
 
 
 def operations(schema):
-    """Liefert (Pfad, Methode, Operation) für jede dokumentierte Operation."""
+    """Returns (path, method, operation) for every documented operation."""
     for path, item in schema['paths'].items():
         for method, operation in item.items():
             if method in HTTP_METHODS:
@@ -41,12 +41,12 @@ def operations(schema):
 
 
 def normalize(path):
-    """Vereinheitlicht Platzhalter: /listings/{id}/ und /listings/<uuid:pk>/ -> /listings/{}/."""
+    """Unifies placeholders: /listings/{id}/ and /listings/<uuid:pk>/ -> /listings/{}/."""
     return re.sub(r'\{[^}]+\}|<[^>]+>', '{}', path)
 
 
 def real_api_routes():
-    """Alle echten Routen unter /api/v1/ aus dem Django-URL-Resolver: Pfad -> Menge der Methoden."""
+    """All real routes under /api/v1/ from the Django URL resolver: path -> set of methods."""
     routes = {}
 
     def walk(patterns, prefix):
@@ -64,7 +64,7 @@ def real_api_routes():
 
 
 class SchemaQualityTests(BaseAPITestCase):
-    """Das Schema selbst: Gültigkeit, Vollständigkeit, Qualität der Beschreibungen."""
+    """The schema itself: validity, completeness, quality of the descriptions."""
 
     @classmethod
     def setUpClass(cls):
@@ -76,7 +76,7 @@ class SchemaQualityTests(BaseAPITestCase):
         self.assertEqual(self.warnings, [], f'Schema warnings: {self.warnings}')
 
     def test_schema_is_valid_openapi_3(self):
-        validate_schema(self.schema)  # wirft eine Exception bei Verstößen gegen die OpenAPI-Spezifikation
+        validate_schema(self.schema)  # raises an exception on violations of the OpenAPI specification
         self.assertTrue(self.schema['openapi'].startswith('3.'))
         self.assertEqual(self.schema['info']['title'], 'Rental Housing API')
         self.assertTrue(self.schema['info']['description'])
@@ -136,17 +136,17 @@ class SchemaQualityTests(BaseAPITestCase):
 
     def test_security_requirements_match_real_access_rules(self):
         paths = self.schema['paths']
-        # Öffentlich ohne Token: kein "security"-Eintrag.
+        # Public without a token: no "security" entry.
         for path, method in [
             (f'{API}auth/login/', 'post'), (f'{API}auth/register/', 'post'), (f'{API}auth/refresh/', 'post'),
             (f'{API}listings/popular/', 'get'), (f'{API}listings/searches/popular/', 'get'),
             (f'{API}listings/{{listing_id}}/reviews/', 'get'),
         ]:
             self.assertFalse(paths[path][method].get('security'), f'{method} {path} should be public')
-        # Token optional bei öffentlichen Seiten, die mit Token mehr tun (Ansichten, Suchverlauf zählen).
+        # Token optional on public pages that do more with a token (views, search history are counted).
         for path in (f'{API}listings/', f'{API}listings/{{id}}/'):
             self.assertEqual(paths[path]['get']['security'], [{}, {'jwtAuth': []}])
-        # Alles Weitere verlangt ein Token und dokumentiert 401.
+        # Everything else requires a token and documents 401.
         for path, method, operation in operations(self.schema):
             if operation.get('security') == [{'jwtAuth': []}]:
                 self.assertIn('401', operation['responses'], f'{method.upper()} {path} should document 401')
@@ -214,7 +214,7 @@ class SchemaQualityTests(BaseAPITestCase):
 
 
 class DocumentationPagesTests(BaseAPITestCase):
-    """Die ausgelieferten Seiten: Schema, Swagger UI, ReDoc, Weiterleitung der Startseite."""
+    """The served pages: schema, Swagger UI, ReDoc, redirect of the home page."""
 
     def test_schema_endpoint_is_public_and_returns_openapi(self):
         response = self.client.get('/api/schema/', HTTP_ACCEPT='application/vnd.oai.openapi+json')
@@ -229,7 +229,7 @@ class DocumentationPagesTests(BaseAPITestCase):
         self.assertEqual(self.client.get('/api/schema/?format=json').status_code, 200)
 
     def test_documentation_ignores_an_invalid_token(self):
-        # Die Dokumentation muss immer erreichbar sein, auch mit abgelaufenem Token im Browser.
+        # The documentation must always be reachable, even with an expired token in the browser.
         self.client.credentials(HTTP_AUTHORIZATION='Bearer not-a-valid-token')
         for url in ('/api/schema/', '/api/docs/', '/api/redoc/'):
             self.assertEqual(self.client.get(url).status_code, 200, url)
@@ -241,7 +241,7 @@ class DocumentationPagesTests(BaseAPITestCase):
         self.assertIn('/api/schema/', html)
         self.assertIn('/static/drf_spectacular_sidecar/swagger-ui-dist/swagger-ui-bundle.js', html)
         self.assertNotIn('cdn.jsdelivr', html)  # nichts von externen Servern laden
-        # Sicherheit: kein JWT im localStorage des Browsers und keine Anfragen an validator.swagger.io.
+        # Security: no JWT in the browser's localStorage and no requests to validator.swagger.io.
         self.assertIn('"persistAuthorization": false', html)
         self.assertIn('"validatorUrl": null', html)
         self.assertNotIn('validator.swagger.io', html)
@@ -261,12 +261,12 @@ class DocumentationPagesTests(BaseAPITestCase):
 
     def test_root_redirects_to_swagger_ui(self):
         response = self.client.get('/')
-        self.assertEqual(response.status_code, 302)  # nicht permanent: kein Browser-Cache des Ziels
+        self.assertEqual(response.status_code, 302)  # not permanent: the target is not cached by the browser
         self.assertEqual(response['Location'], '/api/docs/')
         self.assertEqual(self.client.get('/', follow=True).status_code, 200)
 
     def test_documentation_does_not_open_the_api(self):
-        # Die Dokumentation ist öffentlich, die geschützten Endpunkte bleiben es nicht.
+        # The documentation is public, the protected endpoints do not become public.
         for url in (f'{API}auth/me/', f'{API}bookings/', f'{API}listings/my/'):
             self.assertEqual(self.client.get(url).status_code, 401, url)
         self.assertEqual(self.client.post(f'{API}listings/', {}).status_code, 401)
@@ -274,7 +274,7 @@ class DocumentationPagesTests(BaseAPITestCase):
 
 @FAST_HASHER
 class DocumentedExamplesWorkTests(BaseAPITestCase):
-    """Die Beispiele aus der Dokumentation müssen mit der echten API funktionieren."""
+    """The examples from the documentation must work with the real API."""
 
     @classmethod
     def setUpClass(cls):
@@ -283,7 +283,7 @@ class DocumentedExamplesWorkTests(BaseAPITestCase):
 
     def example(self, path, method, name):
         content = self.schema['paths'][path][method]['requestBody']['content']['application/json']
-        # Spectacular macht aus dem Namen einen Schlüssel; der Originalname steht in "summary".
+        # Spectacular turns the name into a key; the original name is in "summary".
         matches = [e['value'] for e in content['examples'].values() if e.get('summary') == name]
         self.assertEqual(len(matches), 1, f'example "{name}" not found')
         return matches[0]
@@ -315,7 +315,7 @@ class DocumentedExamplesWorkTests(BaseAPITestCase):
         response = self.client.post(f'{API}listings/', listing, format='json')
         self.assertEqual(response.status_code, 201, response.content)
 
-        # Die dokumentierten Filter-Beispiele liefern das neue Objekt.
+        # The documented filter examples return the new object.
         found = self.client.get(f'{API}listings/', {'search': 'flat balcony', 'city': 'berlin', 'housing_type': 'apartment,house',
                                                     'ordering': '-price'})
         self.assertEqual(found.status_code, 200, found.content)

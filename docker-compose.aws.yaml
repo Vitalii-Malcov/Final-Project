@@ -1,8 +1,8 @@
-# ТОЛЬКО для локальной разработки: Django на этом компьютере против Amazon RDS через SSH-туннель
-# (см. deploy/aws/RUNBOOK.md, раздел 1). Это НЕ production-конфигурация: боевой стек - docker-compose.ec2.yml.
-# Настройки читаются из .env.aws (файл с секретами, в git не попадает). TLS к RDS не отключается:
-# CA лежит в certs/rds-ca.pem. Тесты через эту конфигурацию запускать нельзя (они создают тестовую базу).
-# Запуск: docker compose -f docker-compose.aws.yaml up -d --build
+# ONLY for local development: Django on this computer against Amazon RDS through an SSH tunnel
+# (see deploy/aws/RUNBOOK.md, section 1). This is NOT a production configuration: the production stack is docker-compose.ec2.yml.
+# The settings are read from .env.aws (a file with secrets, not tracked by git). TLS to RDS is not disabled:
+# the CA is in certs/rds-ca.pem. Do not run tests through this configuration (they create a test database).
+# Start: docker compose -f docker-compose.aws.yaml up -d --build
 services:
   web:
     build: .

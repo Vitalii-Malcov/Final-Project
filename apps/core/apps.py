@@ -7,5 +7,5 @@ class CoreConfig(AppConfig):
     name = 'apps.core'
 
     def ready(self):
-        # Import registriert die JWT-Erweiterung für die OpenAPI-Dokumentation (drf-spectacular).
+        # The import registers the JWT extension for the OpenAPI documentation (drf-spectacular).
         from apps.core import openapi  # noqa: F401

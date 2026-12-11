@@ -26,8 +26,8 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     # Third-party
     'rest_framework',
-    'drf_spectacular',          # OpenAPI-Schema und Swagger UI / ReDoc
-    'drf_spectacular_sidecar',  # Swagger UI / ReDoc lokal ausliefern (kein CDN, funktioniert hinter HTTPS)
+    'drf_spectacular',          # OpenAPI schema and Swagger UI / ReDoc
+    'drf_spectacular_sidecar',  # serve Swagger UI / ReDoc locally (no CDN, works behind HTTPS)
     'rest_framework_simplejwt.token_blacklist',  # tables for the refresh token blacklist (logout)
     # Our apps (full path, because they live in the apps/ package)
     'apps.core',
@@ -83,13 +83,13 @@ if env.bool('MYSQL', default=True):
             'PORT': env('MYSQL_PORT', default='3306'),
             'OPTIONS': {
                 'charset': 'utf8mb4',  # full UTF-8 (Cyrillic, emoji in reviews)
-                # Добавляем строгий режим к стандартным режимам сервера (ONLY_FULL_GROUP_BY,
-                # NO_ZERO_DATE и др.), а не заменяем их: ошибка вместо тихого усечения данных.
+                # Add strict mode to the server's standard modes (ONLY_FULL_GROUP_BY,
+                # NO_ZERO_DATE, etc.) instead of replacing them: an error instead of silent data truncation.
                 'init_command': "SET sql_mode=CONCAT_WS(',', @@sql_mode, 'STRICT_TRANS_TABLES')",
             },
         }
     }
-    # SSL/TLS-Verbindung zu AWS RDS
+    # SSL/TLS connection to AWS RDS
     if env.bool('MYSQL_SSL', default=False):
         DATABASES['default']['OPTIONS'].update({
             'ssl': {
@@ -152,7 +152,7 @@ REST_FRAMEWORK = {
     'DEFAULT_RENDERER_CLASSES': [
         'rest_framework.renderers.JSONRenderer',
     ],
-    # Schema-Generator für die API-Dokumentation (drf-spectacular).
+    # Schema generator for the API documentation (drf-spectacular).
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
     # Rate limits only for the auth endpoints (the rest of the API is not throttled). The scopes are used by
     # apps/users/throttling.py and the views; a rate is "number/period" (second, minute, hour, day).
@@ -170,7 +170,7 @@ REST_FRAMEWORK = {
     'NUM_PROXIES': 1 if USE_HTTPS else 0,
 }
 
-# --- OpenAPI-Dokumentation (drf-spectacular) -----------------------------------
+# --- OpenAPI documentation (drf-spectacular) -----------------------------------
 SPECTACULAR_SETTINGS = {
     'TITLE': 'Rental Housing API',
     'DESCRIPTION': (
@@ -182,35 +182,35 @@ SPECTACULAR_SETTINGS = {
         '## Errors\nErrors are JSON. Validation errors (400) map field names to lists of messages; other errors use `{"detail": "..."}`. Typical codes: 401 (no or invalid token), 403 (wrong role or not the owner), 404 (not found or hidden), 409 (conflict with the current state).'
     ),
     'VERSION': '1.0.0',
-    'SERVE_INCLUDE_SCHEMA': False,           # /api/schema/ beschreibt sich nicht selbst
-    'SERVE_AUTHENTICATION': [],              # Dokumentation immer öffentlich, auch mit abgelaufenem Token
+    'SERVE_INCLUDE_SCHEMA': False,           # /api/schema/ does not describe itself
+    'SERVE_AUTHENTICATION': [],              # the documentation is always public, even with an expired token
     'SCHEMA_PATH_PREFIX': r'/api/v1',
-    'COMPONENT_SPLIT_REQUEST': True,         # getrennte Request-/Response-Komponenten (read_only/write_only)
-    'ENUM_GENERATE_CHOICE_DESCRIPTION': False,  # Enum-Labels im Code sind nicht englisch
-    # Feste Namen für Enums, die in mehreren Serializern vorkommen (sonst Warnung wegen mehrdeutiger Namen).
+    'COMPONENT_SPLIT_REQUEST': True,         # separate request/response components (read_only/write_only)
+    'ENUM_GENERATE_CHOICE_DESCRIPTION': False,  # enum labels in the code are internal display names; the API uses the keys
+    # Fixed names for enums that appear in several serializers (otherwise a warning about ambiguous names).
     'ENUM_NAME_OVERRIDES': {
         'RoleEnum': 'apps.users.choices.roles.Role.choices',
         'HousingTypeEnum': 'apps.listings.choices.housing_types.HousingType.choices',
         'BookingStatusEnum': 'apps.bookings.choices.statuses.BookingStatus.choices',
         'CancelledByEnum': 'apps.bookings.choices.statuses.CancelledBy.choices',
     },
-    # Swagger UI und ReDoc kommen aus drf-spectacular-sidecar (statische Dateien über WhiteNoise).
+    # Swagger UI and ReDoc come from drf-spectacular-sidecar (static files through WhiteNoise).
     'SWAGGER_UI_DIST': 'SIDECAR',
     'SWAGGER_UI_FAVICON_HREF': 'SIDECAR',
     'REDOC_DIST': 'SIDECAR',
     'SWAGGER_UI_SETTINGS': {
         'deepLinking': True,
-        # Bewusst AUS: True würde das JWT im localStorage des Browsers speichern (bleibt nach dem
-        # Schließen erhalten, jedes Skript auf dieser Domain könnte es lesen, auch auf geteilten PCs).
+        # Deliberately OFF: True would store the JWT in the browser's localStorage (it survives
+        # closing the browser, any script on this domain could read it, also on shared PCs).
         'persistAuthorization': False,
-        # Swagger UI fragt sonst bei öffentlichen Adressen den externen Dienst validator.swagger.io ab
-        # und übermittelt ihm die Schema-URL. None schaltet das ab.
+        # Otherwise Swagger UI queries the external service validator.swagger.io for public addresses
+        # and sends it the schema URL. None turns that off.
         'validatorUrl': None,
         'displayRequestDuration': True,
         'filter': True,
     },
-    # Gruppen in der Dokumentation. Die Namen müssen zu den TAG_*-Konstanten in apps/core/openapi.py passen
-    # (ein Test prüft das).
+    # Groups in the documentation. The names must match the TAG_* constants in apps/core/openapi.py
+    # (a test checks this).
     'TAGS': [
         {'name': 'Authentication', 'description': 'Sign up, sign in, refresh the access token and sign out.'},
         {'name': 'Users', 'description': 'The current user profile and role management.'},
@@ -237,7 +237,7 @@ SIMPLE_JWT = {
 
 # Cancellation deadline: no later than N days before check-in.
 BOOKING_CANCELLATION_DEADLINE_DAYS = env.int('BOOKING_CANCELLATION_DEADLINE_DAYS', default=1)
-# Отрицательное значение сдвинуло бы дедлайн ПОСЛЕ заезда: понятная ошибка конфигурации при старте.
+# A negative value would move the deadline to AFTER check-in: a clear configuration error at startup.
 if BOOKING_CANCELLATION_DEADLINE_DAYS < 0:
     raise ImproperlyConfigured(
         f'BOOKING_CANCELLATION_DEADLINE_DAYS must be 0 or greater, got {BOOKING_CANCELLATION_DEADLINE_DAYS}.'
@@ -253,26 +253,26 @@ if BOOKING_MAX_ADVANCE_DAYS < 1:
 if REVIEW_PERIOD_DAYS < 1:
     raise ImproperlyConfigured(f'REVIEW_PERIOD_DAYS must be 1 or greater, got {REVIEW_PERIOD_DAYS}.')
 
-# --- Produktion: HTTPS hinter Nginx (AWS EC2) --------------------------------
-# USE_HTTPS=True nur auf dem Server setzen. Lokal bleibt der Wert False, damit
-# Entwicklung und Tests ohne HTTPS weiterhin funktionieren.
+# --- Production: HTTPS behind Nginx (AWS EC2) --------------------------------
+# Set USE_HTTPS=True only on the server. Locally the value stays False, so that
+# development and tests keep working without HTTPS.
 # (USE_HTTPS itself is read above, next to REST_FRAMEWORK: the throttling settings depend on it.)
 if USE_HTTPS:
-    # Nginx beendet TLS und meldet das Schema über X-Forwarded-Proto an Gunicorn.
+    # Nginx terminates TLS and reports the scheme to Gunicorn through X-Forwarded-Proto.
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     SECURE_SSL_REDIRECT = True
-    # Cookies (Session von Django Admin, CSRF) werden nur über HTTPS gesendet.
+    # Cookies (Django admin session, CSRF) are sent only over HTTPS.
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    # HSTS: Standard 1 Tag. Erst nach erfolgreichem Test auf 31536000 (1 Jahr) erhöhen.
+    # HSTS: 1 day by default. Raise it to 31536000 (1 year) only after a successful test.
     SECURE_HSTS_SECONDS = env.int('SECURE_HSTS_SECONDS', default=86400)
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = 'DENY'
 
-    # Schutz vor Fehlkonfiguration: der Server startet nicht mit unsicheren Werten.
+    # Protection against misconfiguration: the server does not start with unsafe values.
     if DEBUG:
-        raise ImproperlyConfigured('USE_HTTPS=True darf nicht mit DEBUG=True kombiniert werden.')
+        raise ImproperlyConfigured('USE_HTTPS=True must not be combined with DEBUG=True.')
     if len(SECRET_KEY) < 50:
-        raise ImproperlyConfigured('SECRET_KEY ist zu kurz (mindestens 50 Zeichen erforderlich).')
+        raise ImproperlyConfigured('SECRET_KEY is too short (at least 50 characters are required).')
     if not ALLOWED_HOSTS or '*' in ALLOWED_HOSTS:
-        raise ImproperlyConfigured('ALLOWED_HOSTS muss konkrete Hostnamen enthalten (kein "*").')
+        raise ImproperlyConfigured('ALLOWED_HOSTS must contain concrete host names (no "*").')

@@ -1,27 +1,27 @@
 services:
   db:
-    image: mysql:8.4.13   # версия зафиксирована (проверена 2026-12-03)
+    image: mysql:8.4.13   # version is pinned (checked 2026-12-03)
     restart: unless-stopped
     environment:
-      # Эти переменные читает ТОЛЬКО образ mysql при первом создании тома: он создаёт
-      # базу и пользователя. Значения подставляются из файла .env рядом с compose-файлом.
+      # Only the mysql image reads these variables, when the volume is first created: it creates
+      # the database and the user. The values are taken from the .env file next to the compose file.
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
       MYSQL_DATABASE: ${MYSQL_DATABASE:?Set MYSQL_DATABASE in .env}
       MYSQL_USER: ${MYSQL_USER:?Set MYSQL_USER in .env}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
-    # web ходит к базе по имени «db» внутри сети compose. Порт наружу опубликован только на
-    # localhost хоста (127.0.0.1): из сети и интернета база недоступна.
+    # web reaches the database by the name "db" inside the compose network. The port is published
+    # only on the host's localhost (127.0.0.1): the database is not reachable from the network or the internet.
     volumes:
-      - ./mysql_data:/var/lib/mysql   # данные переживают пересоздание контейнера
+      - ./mysql_data:/var/lib/mysql   # data survives container re-creation
     ports:
-      # Только для подключения к БД из IDE на этом компьютере (127.0.0.1): снаружи порт
-      # недоступен. На сервере EC2 эту строку можно убрать.
+      # Only for connecting to the DB from an IDE on this computer (127.0.0.1): the port is
+      # not reachable from outside. On the EC2 server this line can be removed.
       - "127.0.0.1:3366:3306"
     healthcheck:
-      # «Контейнер запущен» не значит «MySQL принимает подключения»: первая
-      # инициализация занимает десятки секунд. Healthcheck говорит, когда база реально готова.
-      # Без пароля в аргументах (иначе он виден в списке процессов контейнера): ping по TCP
-      # отвечает, только когда сервер реально принимает подключения.
+      # "Container is running" does not mean "MySQL accepts connections": the first
+      # initialization takes tens of seconds. The healthcheck tells when the database is really ready.
+      # No password in the arguments (otherwise it is visible in the container's process list): a ping over TCP
+      # answers only when the server really accepts connections.
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
       interval: 5s
       timeout: 5s
@@ -33,14 +33,14 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      # Перекрывают значения из .env: внутри сети compose база называется «db»,
-      # а не 127.0.0.1 (так в .env для локальной разработки без Docker).
+      # Override the values from .env: inside the compose network the database is called "db",
+      # not 127.0.0.1 (that is how .env is set for local development without Docker).
       MYSQL: "True"
       MYSQL_HOST: db
       MYSQL_PORT: "3306"
       DEBUG: ${DEBUG:-False}
     depends_on:
       db:
-        condition: service_healthy   # web стартует, только когда db прошла healthcheck
+        condition: service_healthy   # web starts only when db has passed the healthcheck
     ports:
       - "${WEB_PORT:-8000}:8000"

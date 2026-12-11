@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Update der laufenden Anwendung auf dem Server (EC2). Auf dem Server gibt es KEIN Git-Repository:
-# der neue Code kommt als Archiv per SSH (deploy/push.sh auf dem PC lädt ihn nach
-# ~/Final-Project.incoming hoch und startet dieses Skript von dort).
+# Update of the running application on the server (EC2). There is NO Git repository on the server:
+# the new code arrives as an archive over SSH (deploy/push.sh on the PC uploads it to
+# ~/Final-Project.incoming and starts this script from there).
 #
-# Aufruf (normalerweise über push.sh):
+# Usage (normally through push.sh):
 #   bash ~/Final-Project.incoming/deploy/deploy.sh [--allow-migrations] [--force]
 #
-# Ablauf: aktuelle Version erfassen -> neues Image bauen -> Prüfungen (check --deploy, Migrationen,
-# OpenAPI, nginx -t) -> Rücksicherung (Code ohne Geheimnisse + Image-Tag :rollback) -> umschalten
-# -> auf "healthy" warten -> HTTP/HTTPS prüfen -> bei Fehler automatischer Rollback.
+# Flow: record the current version -> build the new image -> checks (check --deploy, migrations,
+# OpenAPI, nginx -t) -> backup (code without secrets + image tag :rollback) -> switch over
+# -> wait for "healthy" -> check HTTP/HTTPS -> automatic rollback on failure.
 #
-# Neue Migrationen: Ein Image-Rollback setzt die Datenbank NICHT zurück. Gibt es neue Migrationen,
-# bricht das Skript ab (vorher RDS-Snapshot anlegen, dann --allow-migrations). Danach ist der
-# automatische Rollback aus Sicherheitsgründen abgeschaltet.
+# New migrations: an image rollback does NOT roll the database back. If there are new migrations,
+# the script aborts (create an RDS snapshot first, then --allow-migrations). After that the
+# automatic rollback is disabled for safety.
 set -euo pipefail
 
 INCOMING="$(cd "$(dirname "$0")/.." && pwd)"
@@ -27,69 +27,69 @@ for arg in "$@"; do
   case "$arg" in
     --allow-migrations) ALLOW_MIGRATIONS=1 ;;
     --force) FORCE=1 ;;
-    *) die "Unbekannte Option: $arg (erlaubt: --allow-migrations, --force)" ;;
+    *) die "Unknown option: $arg (allowed: --allow-migrations, --force)" ;;
   esac
 done
 
 main() {
-  command -v docker >/dev/null || die "docker nicht gefunden."
+  command -v docker >/dev/null || die "docker not found."
   assert_app_dir "$APP_DIR"
-  [ -f "$APP_DIR/$ENV_FILE" ] || die "$APP_DIR/$ENV_FILE fehlt (zuerst deploy/make-env.sh)."
-  [ -f "$INCOMING/VERSION" ] || die "Datei VERSION fehlt in $INCOMING: Hochladen über deploy/push.sh."
-  [ "$INCOMING" != "$APP_DIR" ] || die "deploy.sh muss aus dem Verzeichnis mit der NEUEN Version laufen (~/Final-Project.incoming)."
+  [ -f "$APP_DIR/$ENV_FILE" ] || die "$APP_DIR/$ENV_FILE is missing (run deploy/make-env.sh first)."
+  [ -f "$INCOMING/VERSION" ] || die "The VERSION file is missing in $INCOMING: upload through deploy/push.sh."
+  [ "$INCOMING" != "$APP_DIR" ] || die "deploy.sh must run from the directory with the NEW version (~/Final-Project.incoming)."
 
   local plan cur_ref new_version cur_version cur_image new_image="$WEB_IMAGE:candidate" migrations="none" pending
   new_version="$(tr -d '[:space:]' < "$INCOMING/VERSION")"
   cur_version="$(tr -d '[:space:]' < "$APP_DIR/VERSION" 2>/dev/null || true)"
-  cur_version="${cur_version:-unbekannt}"
+  cur_version="${cur_version:-unknown}"
   cur_image="$(running_web_image_id)"
   cur_ref="$(running_web_image_ref)"
 
-  log "Aktuelle Version: $cur_version | neue Version: $new_version"
-  log "Laufendes web-Image: ${cur_image:-keines (web läuft nicht)}"
+  log "Current version: $cur_version | new version: $new_version"
+  log "Running web image: ${cur_image:-none (web is not running)}"
   if [ "$cur_version" = "$new_version" ] && [ "$FORCE" != "1" ]; then
-    log "Diese Version läuft bereits. Mit --force trotzdem neu ausrollen."
+    log "This version is already running. Use --force to roll it out anyway."
     exit 0
   fi
 
-  log "Schritt 1/7: neues Image bauen ($WEB_IMAGE:$new_version), das laufende bleibt unberührt"
+  log "Step 1/7: build the new image ($WEB_IMAGE:$new_version), the running one stays untouched"
   docker build -t "$WEB_IMAGE:$new_version" -t "$new_image" "$(native "$INCOMING")"
 
-  log "Schritt 2/7: Prüfungen mit dem NEUEN Image, vor dem Umschalten"
+  log "Step 2/7: checks with the NEW image, before switching over"
   docker_run_app "$new_image" python manage.py check --deploy --fail-level ERROR
   docker_run_app "$new_image" python manage.py makemigrations --check --dry-run
   docker_run_app "$new_image" python manage.py spectacular --validate --fail-on-warn --file /dev/null
   nginx_config_test "$INCOMING"
-  # Сначала сам вывод (с проверкой кода возврата), потом поиск: иначе ошибка showmigrations
-  # (например, БД недоступна) выглядела бы как «непримённых миграций нет».
+  # Capture the output first (checking the exit code), then search it: otherwise a showmigrations
+  # error (for example, the DB is unreachable) would look like "no unapplied migrations".
   plan="$(docker_run_app "$new_image" python manage.py showmigrations --plan)" \
-    || die "Не удалось получить список миграций (showmigrations завершился с ошибкой). Ничего не изменено."
-  # В плане обязательно есть применённые ([X]) или непримённые ([ ]) миграции; иначе вывод нечитаем.
+    || die "Could not get the list of migrations (showmigrations failed). Nothing was changed."
+  # The plan always contains applied ([X]) or unapplied ([ ]) migrations; otherwise the output is unreadable.
   case "$plan" in
     *"[X]"*|*"[ ]"*) ;;
-    *) die "Список миграций пуст или нечитаем: проверка не может считаться успешной. Ничего не изменено." ;;
+    *) die "The list of migrations is empty or unreadable: the check cannot count as successful. Nothing was changed." ;;
   esac
   pending="$(printf '%s' "$plan" | grep -F '[ ]' || true)"
   if [ -n "$pending" ]; then
     echo "$pending" >&2
     if [ "$ALLOW_MIGRATIONS" != "1" ]; then
-      die "Die neue Version enthält noch nicht angewendete Migrationen (siehe oben).
-Ein Image-Rollback setzt MySQL nicht zurück. Erst einen RDS-Snapshot anlegen und prüfen, dass die
-Migrationen mit der alten Version kompatibel sind oder ein Rückweg über den Snapshot akzeptiert wird,
-dann erneut mit --allow-migrations starten. Es wurde nichts verändert." 2
+      die "The new version contains migrations that have not been applied yet (see above).
+An image rollback does not roll MySQL back. First create an RDS snapshot and check that the
+migrations are compatible with the old version or that a way back through the snapshot is acceptable,
+then start again with --allow-migrations. Nothing was changed." 2
     fi
     migrations="applied"
-    warn "Migrationen werden angewendet; der AUTOMATISCHE Rollback ist deshalb abgeschaltet."
+    warn "Migrations will be applied; the AUTOMATIC rollback is therefore disabled."
   fi
 
-  log "Schritt 3/7: Rücksicherung anlegen (Code ohne .env*/certs/Schlüssel + Image-Tag :rollback)"
+  log "Step 3/7: create the backup (code without .env*/certs/keys + image tag :rollback)"
   if [ -n "$cur_image" ]; then
     docker tag "$cur_image" "$WEB_IMAGE:rollback"
   else
-    warn "web läuft nicht: es gibt kein Image für einen Rollback."
+    warn "web is not running: there is no image for a rollback."
     docker image rm "$WEB_IMAGE:rollback" >/dev/null 2>&1 || true
   fi
-  # Alte Sicherung (kann .env.production mit veralteten Zugangsdaten enthalten) wird ersetzt.
+  # The old backup (may contain .env.production with outdated credentials) is replaced.
   rm -rf -- "$ROLLBACK_DIR"
   umask 077
   mkdir -p "$ROLLBACK_DIR"
@@ -104,47 +104,47 @@ dann erneut mit --allow-migrations starten. Es wurde nichts verändert." 2
   } > "$ROLLBACK_DIR/STATE"
   umask 022
 
-  log "Schritt 4/7: Images für nginx/certbot laden (fixierte Versionen)"
+  log "Step 4/7: pull the nginx/certbot images (pinned versions)"
   local nginx_changed=0
   nginx_files_differ "$APP_DIR" "$INCOMING" && nginx_changed=1
-  # Образы берём из compose-файла НОВОЙ версии (compose в APP_DIR ещё старый); при ошибке
-  # ничего не переключено.
+  # Take the images from the compose file of the NEW version (the compose file in APP_DIR is still the old one);
+  # on error nothing has been switched.
   local img
   for img in $(grep -hE '^[[:space:]]+image: (nginx|certbot/certbot):' "$INCOMING/docker-compose.ec2.yml" | tr -d '\r' | awk '{print $2}' | sort -u); do
-    docker pull "$img" || die "Image $img nicht ladbar; nichts wurde umgeschaltet."
+    docker pull "$img" || die "Image $img cannot be pulled; nothing was switched."
   done
 
-  log "Schritt 5/7: umschalten (Code ersetzen, Tag :latest setzen, web neu starten)"
+  log "Step 5/7: switch over (replace the code, set the tag :latest, restart web)"
   sync_code "$INCOMING" "$APP_DIR"
   echo "$new_version" > "$APP_DIR/VERSION"
   docker tag "$new_image" "$WEB_IMAGE:latest"
 
   if ! switch_and_verify "$nginx_changed"; then
-    warn "Update fehlgeschlagen."
+    warn "Update failed."
     if [ "$migrations" = "none" ]; then
-      warn "Automatischer Rollback auf Version $cur_version."
-      do_rollback || die "Rollback ebenfalls fehlgeschlagen. Manuell prüfen: docker compose logs web" 3
-      die "Update auf $new_version fehlgeschlagen und zurückgerollt auf $cur_version." 4
+      warn "Automatic rollback to version $cur_version."
+      do_rollback || die "The rollback failed as well. Check manually: docker compose logs web" 3
+      die "Update to $new_version failed and was rolled back to $cur_version." 4
     fi
-    die "Update fehlgeschlagen. Neue Migrationen wurden angewendet: KEIN automatischer Rollback.
-Siehe deploy/aws/RUNBOOK.md und docs/DEPLOYMENT.de.md (Rollback bei Migrationen)." 5
+    die "Update failed. New migrations were applied: NO automatic rollback.
+See deploy/aws/RUNBOOK.md and docs/DEPLOYMENT.de.md (rollback with migrations)." 5
   fi
 
-  log "Schritt 7/7: Aufräumen (erst nach erfolgreichen Prüfungen)"
-  docker image rm "$new_image" >/dev/null 2>&1 || true   # nur das Hilfs-Tag; Image bleibt als :latest/:$new_version
-  docker image prune -f >/dev/null                        # nur "dangling" Images ohne Tag; :rollback bleibt
+  log "Step 7/7: clean up (only after the checks succeeded)"
+  docker image rm "$new_image" >/dev/null 2>&1 || true   # only the helper tag; the image stays as :latest/:$new_version
+  docker image prune -f >/dev/null                        # only "dangling" images without a tag; :rollback stays
   rm -rf -- "$INCOMING"
   compose ps
-  log "Fertig: Version $new_version läuft. Rollback bei Bedarf: bash $APP_DIR/deploy/rollback.sh"
+  log "Done: version $new_version is running. Rollback if needed: bash $APP_DIR/deploy/rollback.sh"
 }
 
-# Schritt 5-6: web neu starten, auf healthy warten, Nginx ggf. neu erzeugen, Seite prüfen.
+# Steps 5-6: restart web, wait for healthy, re-create Nginx if needed, check the site.
 switch_and_verify() {
   local nginx_changed="$1"
   compose up -d --no-build --no-deps --force-recreate web || return 1
-  log "Schritt 6/7: auf healthy warten und HTTP/HTTPS prüfen"
+  log "Step 6/7: wait for healthy and check HTTP/HTTPS"
   wait_web_healthy || return 1
-  compose up -d --no-build || return 1             # übrige Dienste (nginx/certbot) bei geänderter Konfiguration
+  compose up -d --no-build || return 1             # remaining services (nginx/certbot) if the configuration changed
   if [ "$nginx_changed" = "1" ]; then
     compose up -d --no-build --no-deps --force-recreate nginx || return 1
   fi

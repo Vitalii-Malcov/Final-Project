@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Gemeinsame Funktionen für deploy.sh und rollback.sh (wird mit "source" geladen, nicht direkt gestartet).
+# Shared functions for deploy.sh and rollback.sh (loaded with "source", not started directly).
 #
-# Устройство на сервере (на сервере НЕТ git-репозитория, код приезжает архивом по SSH):
-#   ~/Final-Project            рабочая версия (+ .env.production, certs/: их скрипты не трогают)
-#   ~/Final-Project.incoming   новая версия, загруженная deploy/push.sh (файл VERSION = commit SHA)
-#   ~/Final-Project.rollback   точка отката: код БЕЗ секретов + файл STATE; образ — тег :rollback
+# Layout on the server (there is NO git repository on the server, the code arrives as an archive over SSH):
+#   ~/Final-Project            working version (+ .env.production, certs/: the scripts do not touch them)
+#   ~/Final-Project.incoming   new version uploaded by deploy/push.sh (the VERSION file = commit SHA)
+#   ~/Final-Project.rollback   rollback point: code WITHOUT secrets + the STATE file; the image is the :rollback tag
 #
-# Переменные для проверки в отдельном локальном окружении (на сервере не нужны, по умолчанию боевые):
+# Variables for checking in a separate local environment (not needed on the server, the defaults are production):
 #   DEPLOY_ENV_FILE, DEPLOY_COMPOSE_FILES, DEPLOY_HTTP_PORT, DEPLOY_HTTPS_PORT, DEPLOY_CURL_INSECURE,
 #   DEPLOY_MYSQL_SSL, DEPLOY_DOCKER_RUN_ARGS, WEB_IMAGE
 
@@ -17,26 +17,26 @@ HTTPS_PORT="${DEPLOY_HTTPS_PORT:-443}"
 export WEB_IMAGE="${WEB_IMAGE:-rental-housing-web}"
 HEALTH_TIMEOUT="${DEPLOY_HEALTH_TIMEOUT:-240}"
 
-# Путь в «родном» виде для docker (в Git Bash на Windows /c/... -> C:/...; на Linux без изменений).
+# Path in the "native" form for docker (in Git Bash on Windows /c/... -> C:/...; unchanged on Linux).
 native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 
 log() { echo "==> $*"; }
-warn() { echo "ВНИМАНИЕ: $*" >&2; }
-die() { echo "ОШИБКА: $1" >&2; exit "${2:-1}"; }
+warn() { echo "WARNING: $*" >&2; }
+die() { echo "ERROR: $1" >&2; exit "${2:-1}"; }
 
-# docker compose в каталоге приложения (APP_DIR задаёт вызывающий скрипт).
+# docker compose in the application directory (APP_DIR is set by the calling script).
 # shellcheck disable=SC2086
 compose() { (cd "$APP_DIR" && docker compose --env-file "$ENV_FILE" $COMPOSE_FILES "$@"); }
 
-# Значение из env-файла без выполнения файла как скрипта; пустая строка, если ключа нет
-# (|| true: под set -e/pipefail grep без совпадений не должен молча завершать скрипт).
+# A value from the env file without running the file as a script; an empty string if the key is absent
+# (|| true: under set -e/pipefail a grep without matches must not silently end the script).
 env_value() {
   { grep -E "^$1=" "$APP_DIR/$ENV_FILE" || true; } | head -n 1 | cut -d= -f2- | tr -d "'\""
 }
 
-# Файлы верхнего уровня, которые скрипты НИКОГДА не удаляют и не перезаписывают:
-# секреты окружения (.env*) и каталог certs (публичный CA RDS).
-# Сертификаты Let's Encrypt лежат в Docker-томе letsencrypt и этих операций не касаются.
+# Top-level files that the scripts NEVER delete or overwrite:
+# the environment secrets (.env*) and the certs directory (the public RDS CA).
+# The Let's Encrypt certificates live in the letsencrypt Docker volume and these operations do not touch them.
 is_preserved() {
   case "$1" in
     .env|.env.*|certs) return 0 ;;
@@ -44,15 +44,15 @@ is_preserved() {
   esac
 }
 
-# Проверка, что каталог похож на каталог приложения: защита от rm -rf по ошибочной переменной.
+# Check that the directory looks like the application directory: protection against rm -rf on a wrong variable.
 assert_app_dir() {
   local dir="$1"
   [ -n "$dir" ] && [ "$dir" != "/" ] && [ "$dir" != "$HOME" ] && [ -f "$dir/docker-compose.ec2.yml" ] \
-    || die "Каталог '$dir' не похож на каталог приложения (нет docker-compose.ec2.yml)."
+    || die "Directory '$dir' does not look like the application directory (no docker-compose.ec2.yml)."
 }
 
-# Точный «слепок» кода без секретов и мусора (на выходе — tar в stdout).
-# Не копируются: .env*, certs, .git, локальные базы, данные MySQL, ключи, статика.
+# An exact "snapshot" of the code without secrets and junk (the output is a tar on stdout).
+# Not copied: .env*, certs, .git, local databases, MySQL data, keys, static files.
 pack_code() {
   tar -C "$1" \
     --exclude='./.env' --exclude='./.env.*' --exclude='./certs' --exclude='./.git' \
@@ -62,13 +62,13 @@ pack_code() {
     -cf - .
 }
 
-# sync_code ИСТОЧНИК ПРИЁМНИК: приёмник становится ТОЧНОЙ копией источника (кроме сохраняемых
-# файлов): лишние файлы, добавленные неудачной версией, удаляются. rm создаёт «новые» inode,
-# поэтому уже запущенный bash-скрипт, лежащий в приёмнике, дочитывается из старого файла.
+# sync_code SOURCE TARGET: the target becomes an EXACT copy of the source (except the preserved
+# files): extra files added by a failed version are deleted. rm creates "new" inodes,
+# so a bash script that is already running and lies in the target keeps reading from the old file.
 sync_code() {
   local src="$1" dst="$2" entry name
   assert_app_dir "$dst"
-  [ -d "$src" ] || die "Источник '$src' не найден."
+  [ -d "$src" ] || die "Source '$src' not found."
   for entry in "$dst"/* "$dst"/.[!.]* "$dst"/..?*; do
     { [ -e "$entry" ] || [ -L "$entry" ]; } || continue
     name="$(basename "$entry")"
@@ -78,7 +78,7 @@ sync_code() {
   pack_code "$src" | tar -C "$dst" -xf -
 }
 
-# Изменились ли файлы Nginx между двумя версиями кода (тогда контейнер nginx нужно пересоздать).
+# Whether the Nginx files differ between two versions of the code (then the nginx container must be re-created).
 nginx_files_differ() {
   local a="$1" b="$2" f
   for f in deploy/nginx/default.conf.template deploy/nginx/proxy_params_app; do
@@ -87,7 +87,7 @@ nginx_files_differ() {
   return 1
 }
 
-# ID образа работающего контейнера web (пусто, если контейнер не запущен).
+# ID of the image of the running web container (empty if the container is not running).
 running_web_image_id() {
   local cid
   cid="$(compose ps -q web 2>/dev/null | head -n 1 || true)"
@@ -95,9 +95,9 @@ running_web_image_id() {
   docker inspect -f '{{.Image}}' "$cid" 2>/dev/null || true
 }
 
-# Имя образа, которым запущен web (Config.Image): у старой версии без image: в compose это
-# 'final-project-web', у новой 'rental-housing-web:latest'. Нужно, чтобы откат вернул образ под
-# именем, которое ждёт compose-файл ВОССТАНАВЛИВАЕМОЙ версии. Пусто, если web не запущен.
+# The name of the image web was started with (Config.Image): for an old version without image: in compose
+# it is 'final-project-web', for a new one 'rental-housing-web:latest'. Needed so that a rollback brings the image back under
+# the name that the compose file of the RESTORED version expects. Empty if web is not running.
 running_web_image_ref() {
   local cid
   cid="$(compose ps -q web 2>/dev/null | head -n 1 || true)"
@@ -105,10 +105,10 @@ running_web_image_ref() {
   docker inspect -f '{{.Config.Image}}' "$cid" 2>/dev/null || true
 }
 
-# Запуск одноразового контейнера из образа ($1) с настройками боевого web (env-файл, TLS к RDS).
-# docker run --env-file НЕ снимает кавычки со значений ('...'), а docker compose снимает. В
-# .env.production пароль и SECRET_KEY в кавычках, поэтому делаем временную копию без кавычек
-# (права 600, удаляется сразу после запуска; значения нигде не печатаются).
+# Run a one-off container from the image ($1) with the settings of the production web (env file, TLS to RDS).
+# docker run --env-file does NOT strip the quotes from values ('...'), while docker compose does. In
+# .env.production the password and SECRET_KEY are quoted, so we make a temporary copy without quotes
+# (mode 600, deleted right after the run; the values are never printed).
 # shellcheck disable=SC2086
 docker_run_app() {
   local image="$1"; shift
@@ -131,41 +131,41 @@ docker_run_app() {
   return "$rc"
 }
 
-# Ждёт, пока web станет healthy (healthcheck из docker-compose.ec2.yml). Ошибка при unhealthy,
-# падении контейнера или таймауте.
+# Waits until web becomes healthy (the healthcheck from docker-compose.ec2.yml). Fails on unhealthy,
+# a crashed container or a timeout.
 wait_web_healthy() {
   local cid state waited=0
   cid="$(compose ps -q web | head -n 1)"
-  [ -n "$cid" ] || { warn "Контейнер web не найден."; return 1; }
+  [ -n "$cid" ] || { warn "The web container was not found."; return 1; }
   while [ "$waited" -lt "$HEALTH_TIMEOUT" ]; do
     state="$(docker inspect -f '{{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null || echo gone/none)"
     case "$state" in
       running/healthy) log "web healthy (${waited}s)"; return 0 ;;
-      running/unhealthy|exited/*|dead/*|gone/*) warn "web не готов: $state"; return 1 ;;
-      # У старой версии (до этого релиза) healthcheck в compose нет: считаем контейнер рабочим,
-      # если он стабильно живёт 15 секунд; настоящую проверку делает check_site (HTTP/HTTPS).
-      running/none) if [ "$waited" -ge 15 ]; then log "web работает (healthcheck в этой версии не задан)"; return 0; fi ;;
+      running/unhealthy|exited/*|dead/*|gone/*) warn "web is not ready: $state"; return 1 ;;
+      # The old version (before this release) has no healthcheck in compose: we treat the container as working
+      # if it stays alive steadily for 15 seconds; the real check is done by check_site (HTTP/HTTPS).
+      running/none) if [ "$waited" -ge 15 ]; then log "web is running (no healthcheck is defined in this version)"; return 0; fi ;;
     esac
     sleep 3; waited=$((waited + 3))
   done
-  warn "web не стал healthy за ${HEALTH_TIMEOUT}s."
+  warn "web did not become healthy within ${HEALTH_TIMEOUT}s."
   return 1
 }
 
-# curl-проверки через Nginx: HTTP -> редирект, HTTPS -> API, Swagger, OpenAPI-схема.
-# --resolve направляет домен на этот же сервер (не зависит от DNS и «hairpin»-маршрутизации).
+# curl checks through Nginx: HTTP -> redirect, HTTPS -> API, Swagger, OpenAPI schema.
+# --resolve points the domain at this same server (independent of DNS and "hairpin" routing).
 check_site() {
   local domain code url insecure="" attempt
   domain="$(env_value DOMAIN)"
-  [ -n "$domain" ] || { warn "DOMAIN не найден в $ENV_FILE."; return 1; }
+  [ -n "$domain" ] || { warn "DOMAIN not found in $ENV_FILE."; return 1; }
   [ "${DEPLOY_CURL_INSECURE:-0}" = "1" ] && insecure="-k"
   for attempt in 1 2 3 4 5 6; do
     code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: $domain" "http://127.0.0.1:$HTTP_PORT/" || true)"
     [ "$code" = "301" ] && break
     sleep 5
   done
-  [ "$code" = "301" ] || { warn "HTTP: ожидался редирект 301, получен '$code'."; return 1; }
-  log "HTTP -> HTTPS редирект: 301"
+  [ "$code" = "301" ] || { warn "HTTP: expected a 301 redirect, got '$code'."; return 1; }
+  log "HTTP -> HTTPS redirect: 301"
   for url in "/api/v1/listings/?page_size=1" "/api/docs/" "/api/schema/"; do
     code=""
     for attempt in 1 2 3 4 5 6; do
@@ -175,23 +175,23 @@ check_site() {
       [ "$code" = "200" ] && break
       sleep 5
     done
-    [ "$code" = "200" ] || { warn "HTTPS $url: ожидался 200, получен '$code'."; return 1; }
+    [ "$code" = "200" ] || { warn "HTTPS $url: expected 200, got '$code'."; return 1; }
     log "HTTPS $url: 200"
   done
 }
 
-# Проверка конфигурации Nginx новой версии в одноразовом контейнере (боевой не трогаем).
-# Шаблон обрабатывается envsubst так же, как это делает entrypoint образа.
+# Check the Nginx configuration of the new version in a one-off container (the production one is not touched).
+# The template is processed by envsubst the same way the image's entrypoint does it.
 nginx_config_test() {
   local src="$1" cid le_volume="" domain image
   domain="$(env_value DOMAIN)"
   cid="$(compose ps -q nginx | head -n 1 || true)"
   if [ -n "$cid" ]; then
-    # Том с сертификатами берём у работающего nginx; образ — из compose-файла новой версии.
+    # Take the certificate volume from the running nginx; the image comes from the compose file of the new version.
     le_volume="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/letsencrypt"}}{{.Name}}{{end}}{{end}}' "$cid")"
   fi
   image="$(grep -E '^[[:space:]]+image: nginx:' "$src/docker-compose.ec2.yml" | head -n 1 | awk '{print $2}')"
-  [ -n "$le_volume" ] || { warn "Том с сертификатами не найден: nginx -t пропущен."; return 0; }
+  [ -n "$le_volume" ] || { warn "Certificate volume not found: nginx -t skipped."; return 0; }
   docker run --rm --entrypoint sh \
     -e "DOMAIN=$domain" \
     -v "$(native "$src/deploy/nginx/default.conf.template"):/tmp/default.conf.template:ro" \
@@ -200,19 +200,19 @@ nginx_config_test() {
     "$image" -c 'envsubst "\${DOMAIN}" < /tmp/default.conf.template > /etc/nginx/conf.d/default.conf && nginx -t'
 }
 
-# --- Файл STATE точки отката -------------------------------------------------
+# --- The STATE file of the rollback point -------------------------------------------------
 state_get() { { grep -E "^$1=" "$ROLLBACK_DIR/STATE" || true; } | head -n 1 | cut -d= -f2-; }
 
-# Откат до сохранённой версии: код из ROLLBACK_DIR + образ :rollback. Базу НЕ трогает.
-# Если новая версия применяла миграции, откат остановится: образ не откатывает MySQL.
+# Roll back to the saved version: code from ROLLBACK_DIR + the :rollback image. Does NOT touch the database.
+# If the new version applied migrations, the rollback stops: an image does not roll MySQL back.
 do_rollback() {
-  [ -f "$ROLLBACK_DIR/STATE" ] || die "Нет точки отката ($ROLLBACK_DIR/STATE). Она создаётся deploy.sh перед обновлением."
+  [ -f "$ROLLBACK_DIR/STATE" ] || die "No rollback point ($ROLLBACK_DIR/STATE). deploy.sh creates it before an update."
   docker image inspect "$WEB_IMAGE:rollback" >/dev/null 2>&1 \
-    || die "Нет образа $WEB_IMAGE:rollback: откат невозможен. Образ сохраняет deploy.sh перед обновлением."
+    || die "No image $WEB_IMAGE:rollback: rollback is impossible. deploy.sh saves the image before an update."
   if [ "$(state_get MIGRATIONS)" = "applied" ]; then
-    die "Версия $(state_get NEW_VERSION) применила миграции БД. Откат образа НЕ откатывает MySQL, а предыдущий код
-может быть несовместим со схемой. Автоматический откат остановлен. Решение принимает человек:
-восстановление RDS из снимка (сделанного перед обновлением) или новая версия с исправлением." 2
+    die "Version $(state_get NEW_VERSION) applied database migrations. An image rollback does NOT roll MySQL back, and the previous code
+may be incompatible with the schema. The automatic rollback was stopped. A person makes the decision:
+restore RDS from the snapshot (taken before the update) or release a new version with a fix." 2
   fi
 
   local before_nginx
@@ -220,30 +220,30 @@ do_rollback() {
   mkdir -p "$before_nginx/deploy/nginx"
   cp -f "$APP_DIR/deploy/nginx/default.conf.template" "$APP_DIR/deploy/nginx/proxy_params_app" "$before_nginx/deploy/nginx/" 2>/dev/null || true
 
-  log "Код версии $(state_get PREV_VERSION) восстанавливается (.env* и certs не трогаем)"
+  log "Restoring the code of version $(state_get PREV_VERSION) (.env* and certs are not touched)"
   sync_code "$ROLLBACK_DIR" "$APP_DIR"
   echo "$(state_get PREV_VERSION)" > "$APP_DIR/VERSION"
 
-  log "Образ $WEB_IMAGE:rollback -> $WEB_IMAGE:latest, перезапуск web без сборки"
+  log "Image $WEB_IMAGE:rollback -> $WEB_IMAGE:latest, restarting web without a build"
   docker tag "$WEB_IMAGE:rollback" "$WEB_IMAGE:latest"
-  # Старый compose-файл ссылается на образ под прежним именем (например final-project-web):
-  # возвращаем под ним тот же образ. Хеш-идентификаторы не трогаем.
+  # The old compose file refers to the image under its former name (for example final-project-web):
+  # we bring the same image back under that name. Hash identifiers are not touched.
   local prev_ref
   prev_ref="$(state_get PREV_IMAGE_REF)"
   case "$prev_ref" in
     ''|"$WEB_IMAGE"|"$WEB_IMAGE:latest"|sha256:*) ;;
     *[!a-z0-9_.:/-]*) ;;
     [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ;;
-    *) log "Образ также возвращается под прежним именем $prev_ref"; docker tag "$WEB_IMAGE:rollback" "$prev_ref" ;;
+    *) log "The image is also restored under its former name $prev_ref"; docker tag "$WEB_IMAGE:rollback" "$prev_ref" ;;
   esac
   compose up -d --no-build --no-deps --force-recreate web
   if nginx_files_differ "$before_nginx" "$APP_DIR"; then
-    log "Конфигурация Nginx отличалась: пересоздаю nginx"
+    log "The Nginx configuration was different: re-creating nginx"
     compose up -d --no-build --no-deps --force-recreate nginx
   fi
   rm -rf -- "$before_nginx"
 
-  wait_web_healthy || die "После отката web не стал healthy. Смотрите: docker compose logs web" 3
-  check_site || die "После отката проверки сайта не прошли." 3
-  log "Откат выполнен: работает версия $(state_get PREV_VERSION)."
+  wait_web_healthy || die "After the rollback web did not become healthy. See: docker compose logs web" 3
+  check_site || die "After the rollback the site checks did not pass." 3
+  log "Rollback done: version $(state_get PREV_VERSION) is running."
 }

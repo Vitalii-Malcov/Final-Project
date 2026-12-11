@@ -4,10 +4,10 @@ from django.views.generic import RedirectView
 from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
 
 urlpatterns = [
-    # Startseite: weiter zur interaktiven API-Dokumentation (Swagger UI). Nicht permanent (302),
-    # damit Browser das Ziel später ohne Cache ändern können.
+    # Home page: forwards to the interactive API documentation (Swagger UI). Not permanent (302),
+    # so that browsers can change the target later without caching it.
     path('', RedirectView.as_view(pattern_name='swagger-ui', permanent=False)),
-    # API-Dokumentation (öffentlich, ohne Token): OpenAPI-Schema, Swagger UI und ReDoc.
+    # API documentation (public, no token): OpenAPI schema, Swagger UI and ReDoc.
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
     path('api/docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
     path('api/redoc/', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),

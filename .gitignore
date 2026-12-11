@@ -2,7 +2,7 @@
 __pycache__/
 *.py[cod]
 
-# Окружение и секреты (в git попадает только .env.example)
+# Environment and secrets (only .env.example goes into git)
 .venv/
 .env
 
@@ -16,21 +16,21 @@ media/
 .idea_backup/
 .vscode/
 
-# Защитa проекта (не публикуем)
+# Project defense materials (not published)
 docs/defense.md
 
-# Данные MySQL из docker compose (bind mount), в git не попадают
+# MySQL data from docker compose (bind mount), not tracked by git
 mysql_data/
 
-# Deployment (AWS EC2): Zugangsdaten, Backups
+# Deployment (AWS EC2): credentials, backups
 .env.*
 !.env.example
 *.sql
 *.sql.gz
 backups/
 
-# Schlüssel und Zugangsdaten dürfen nie ins Repository (das Repository ist öffentlich).
-# Ausnahme: das öffentliche RDS-CA-Zertifikat, das die Anwendung für TLS braucht.
+# Keys and credentials must never go into the repository (the repository is public).
+# Exception: the public RDS CA certificate, which the application needs for TLS.
 *.pem
 *.key
 *.ppk

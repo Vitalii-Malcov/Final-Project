@@ -1,9 +1,9 @@
-"""Gemeinsame Bausteine für die OpenAPI-Dokumentation (drf-spectacular).
+"""Shared building blocks for the OpenAPI documentation (drf-spectacular).
 
-Hier liegt alles, was mehrere Views brauchen: Tags, Fehlerantworten, Query-Parameter,
-reine Dokumentations-Serializer und der JWT-Sicherheitsschema-Eintrag. Die eigentliche
-Beschreibung der einzelnen Endpunkte steht direkt an den Views (@extend_schema_view).
-Die Dokumentation selbst ist bewusst auf Englisch, weil sie von API-Nutzern gelesen wird.
+Everything that several views need lives here: tags, error responses, query parameters,
+documentation-only serializers and the JWT security scheme entry. The actual
+description of each endpoint sits directly on the views (@extend_schema_view).
+The documentation itself is deliberately in English, because API users read it.
 """
 import re
 
@@ -16,7 +16,7 @@ from apps.listings.choices.housing_types import HousingType
 from apps.listings.serializers.search_serializers import ORDERING_CHOICES, DEFAULT_ORDERING
 from apps.users.serializers import UserSerializer
 
-# --- Tags (Gruppen in Swagger UI und ReDoc) -----------------------------------
+# --- Tags (groups in Swagger UI and ReDoc) -----------------------------------
 TAG_AUTH = 'Authentication'
 TAG_USERS = 'Users'
 TAG_LISTINGS = 'Listings'
@@ -24,15 +24,15 @@ TAG_SEARCH = 'Search'
 TAG_BOOKINGS = 'Bookings'
 TAG_REVIEWS = 'Reviews'
 
-# Die Beschreibungen der Tags stehen in SPECTACULAR_SETTINGS (config/settings.py).
+# The descriptions of the tags are in SPECTACULAR_SETTINGS (config/settings.py).
 
 
-# --- JWT-Schema für den Knopf "Authorize" -------------------------------------
+# --- JWT scheme for the "Authorize" button -------------------------------------
 class JWTAuthenticationScheme(OpenApiAuthenticationExtension):
-    """Beschreibt Bearer-JWT (SimpleJWT) im Schema, damit Swagger UI "Authorize" anzeigt.
+    """Describes the bearer JWT (SimpleJWT) in the schema, so that Swagger UI shows "Authorize".
 
-    priority=1 überschreibt die eingebaute Erweiterung von drf-spectacular und erlaubt
-    einen eigenen Hilfetext.
+    priority=1 overrides the built-in extension of drf-spectacular and allows
+    a custom help text.
     """
 
     target_class = 'rest_framework_simplejwt.authentication.JWTAuthentication'
@@ -52,7 +52,7 @@ class JWTAuthenticationScheme(OpenApiAuthenticationExtension):
         }
 
 
-# --- Fehlerantworten ----------------------------------------------------------
+# --- Error responses ----------------------------------------------------------
 class ErrorDetailSerializer(serializers.Serializer):
     """Standard error body."""
 
@@ -94,7 +94,7 @@ ERR_THROTTLED = OpenApiResponse(
 
 
 def validation_error(example):
-    """400-Antwort: Feldname -> Liste von Fehlermeldungen (DRF-Standardformat)."""
+    """400 response: field name -> list of error messages (the standard DRF format)."""
     return OpenApiResponse(
         response=OpenApiTypes.OBJECT,
         description='Validation error. The body maps field names to lists of error messages.',
@@ -102,7 +102,7 @@ def validation_error(example):
     )
 
 
-# --- Reine Dokumentations-Serializer (nur für Antworten, die nicht aus Models kommen) ---
+# --- Documentation-only serializers (only for responses that do not come from models) ---
 class TokenPairResponseSerializer(serializers.Serializer):
     """Login response: the token pair and the signed-in user."""
 
@@ -124,14 +124,14 @@ class TokenRefreshResponseSerializer(serializers.Serializer):
     refresh = serializers.CharField(help_text='New refresh token. The previous one can no longer be used.')
 
 
-# --- Pfad-Parameter -------------------------------------------------------------
+# --- Path parameters -------------------------------------------------------------
 LISTING_ID = OpenApiParameter('id', OpenApiTypes.UUID, OpenApiParameter.PATH, description='Listing ID (UUID).')
 BOOKING_ID = OpenApiParameter('id', OpenApiTypes.UUID, OpenApiParameter.PATH, description='Booking ID (UUID).')
 REVIEW_LISTING_ID = OpenApiParameter(
     'listing_id', OpenApiTypes.UUID, OpenApiParameter.PATH, description='ID (UUID) of the reviewed listing.',
 )
 
-# --- Query-Parameter: Filter, Suche und Sortierung der Objekt-Liste ---------------
+# --- Query parameters: filters, search and ordering of the listing list ---------------
 LISTING_FILTER_PARAMETERS = [
     OpenApiParameter(
         'search', OpenApiTypes.STR, description=(
@@ -164,8 +164,8 @@ LISTING_FILTER_PARAMETERS = [
 
 LISTING_FILTER_NAMES = [parameter.name for parameter in LISTING_FILTER_PARAMETERS]
 
-# --- Beschreibung der Komponenten (Docstrings im Code sind teils nicht englisch) ------
-# Komponentenname -> englische Beschreibung. Wird im Hook unten gesetzt.
+# --- Descriptions of the components (docstrings in the code may not be in English) ------
+# Component name -> English description. It is applied in the hook below.
 COMPONENT_DESCRIPTIONS = {
     'User': 'Public representation of a user. The password is never returned.',
     'Register': 'Sign-up data.',
@@ -190,7 +190,7 @@ COMPONENT_DESCRIPTIONS = {
     'LogoutRequest': 'The refresh token to blacklist.',
 }
 
-# Felder, die SimpleJWT dynamisch anlegt und die deshalb keinen help_text haben.
+# Fields that SimpleJWT creates dynamically and that therefore have no help_text.
 PROPERTY_DESCRIPTIONS = {
     'LoginRequest': {
         'email': 'Email address of the account (case-insensitive).',
@@ -202,11 +202,11 @@ _CYRILLIC = re.compile('[Ѐ-ӿ]')
 
 
 def english_only_descriptions(result, generator, request, public):
-    """Postprocessing-Hook: ersetzt nicht englische Komponentenbeschreibungen.
+    """Postprocessing hook: replaces non-English component descriptions.
 
-    Die Docstrings der Serializer sind teilweise Russisch (interne Kommentare). Für die
-    öffentliche Dokumentation wird die Beschreibung aus COMPONENT_DESCRIPTIONS genommen;
-    Komponenten ohne Eintrag verlieren eine nicht englische Beschreibung ganz.
+    Serializer docstrings are internal comments and may not be in English. For the
+    public documentation the description is taken from COMPONENT_DESCRIPTIONS;
+    components without an entry lose a non-English description entirely.
     """
     for name, component in result.get('components', {}).get('schemas', {}).items():
         description = component.get('description', '')
